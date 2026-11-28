@@ -11,23 +11,48 @@ import {
   escapeHtml,
   fmtNum,
   fullDateLabel,
+  pad2,
   parseDateKey,
+  slotDate,
 } from '../utils.js';
 
 const DAYS = 14;
 
-/** 某天的用药清单（按药品聚合，显示「药名 剂量 ×次数」） */
-function medsOfDay(key) {
+/** 某天的用药明细行：时间 / 药名 / 用量（漏喂的也列出来，标「未喂」） */
+function medRowsOfDay(key, slots, doneSet, ref) {
   const logs = store.logsOnDate(key).filter((l) => l.type === 'med');
-  const map = new Map();
-  for (const log of logs) {
-    const name = log.medName || '用药';
-    const dose = doseText(log.doseValue, log.doseUnit);
-    const k = `${name}|${dose}`;
-    if (!map.has(k)) map.set(k, { name, dose, count: 0 });
-    map.get(k).count += 1;
+  const rows = logs.map((log) => {
+    let actual = log.actualTime && log.actualTime !== log.slot ? log.actualTime : '';
+    if (!actual && log.doneAt && log.slot) {
+      const d = new Date(log.doneAt);
+      const hhmm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+      const planned = slotDate(key, log.slot).getTime();
+      if (Math.abs(d.getTime() - planned) > 5 * 60000) actual = hhmm; // 偏差超过 5 分钟才标出来
+    }
+    return {
+      time: log.slot || '--:--',
+      actual,
+      name: log.medName || '用药',
+      dose: doseText(log.doseValue, log.doseUnit) || '—',
+      missed: false,
+    };
+  });
+
+  const refMs = ref.getTime();
+  for (const slot of slots) {
+    if (doneSet.has(slot.key)) continue;
+    if (slot.at.getTime() > refMs) continue;
+    rows.push({
+      time: slot.time,
+      actual: '',
+      name: slot.medName,
+      dose: doseText(slot.doseValue, slot.doseUnit) || '—',
+      missed: true,
+    });
   }
-  return Array.from(map.values());
+
+  rows.sort((a, b) => a.time.localeCompare(b.time));
+  return rows;
 }
 
 function dayRange() {
@@ -67,12 +92,11 @@ function dayData(key) {
   const waterGoal = Math.max(1, Number(waterCfg.goal) || 0);
   const poop = poopSummary(key);
   const peeCount = store.peeLogsOnDate(key).length;
-  const meds = medsOfDay(key);
-
   const slots = expandDay(store.state.meds, key);
   const doneSet = new Set(store.logsOnDate(key).filter((l) => l.type === 'med').map((l) => l.id));
   const ref = key === today ? new Date() : endOfDay(key);
   const summary = summarizeDay(slots, doneSet, ref);
+  const medRows = medRowsOfDay(key, slots, doneSet, ref);
 
   return {
     key,
@@ -85,44 +109,45 @@ function dayData(key) {
     waterGoal,
     poop,
     peeCount,
-    meds,
+    meds: medRows,
     summary,
-    isEmpty: !feed && !water && !poop.count && !peeCount && !meds.length && !slots.length,
+    isEmpty: !feed && !water && !poop.count && !peeCount && !medRows.length && !slots.length,
   };
 }
 
-/** 某天的纯文本总结（用于复制到剪贴板） */
+/** 某天的纯文本总结（制表符分隔，方便粘到表格/微信） */
 export function summaryTextForDay(key) {
   const d = dayData(key);
   if (d.isEmpty) return '';
 
-  const lines = [`墩墩健康 · ${fullDateLabel(key)}（${dayLabel(key)}）`];
   const feedUnit = d.feedCfg.unit || 'g';
   const waterUnit = d.waterCfg.unit || 'ml';
-  lines.push(
-    `食量：${fmtNum(d.feed)} / ${fmtNum(d.feedGoal)} ${feedUnit}${
-      d.feed > d.feedGoal ? `（超出 ${fmtNum(d.feed - d.feedGoal)}）` : ''
-    }`
-  );
-  lines.push(
-    `饮水：${fmtNum(d.water)} / ${fmtNum(d.waterGoal)} ${waterUnit}${
-      d.water > d.waterGoal ? `（超出 ${fmtNum(d.water - d.waterGoal)}）` : ''
-    }`
-  );
-  lines.push(`排便：${d.poop.count} 次${d.poop.detail ? `（${d.poop.detail}）` : ''}`);
-  lines.push(`排尿：${d.peeCount} 次`);
+  const lines = [`墩墩健康 · ${fullDateLabel(key)}（${dayLabel(key)}）`];
 
+  lines.push(`食量\t${fmtNum(d.feed)} / ${fmtNum(d.feedGoal)} ${feedUnit}${
+    d.feed > d.feedGoal ? `\t超出 ${fmtNum(d.feed - d.feedGoal)}` : ''
+  }`);
+  lines.push(`饮水\t${fmtNum(d.water)} / ${fmtNum(d.waterGoal)} ${waterUnit}${
+    d.water > d.waterGoal ? `\t超出 ${fmtNum(d.water - d.waterGoal)}` : ''
+  }`);
+  lines.push(`排便\t${d.poop.count} 次${d.poop.detail ? `\t${d.poop.detail}` : ''}`);
+  lines.push(`排尿\t${d.peeCount} 次`);
+
+  lines.push('');
+  lines.push('时间\t用药\t用量');
   if (d.meds.length) {
-    const medText = d.meds.map((m) => `${m.name}${m.dose ? ' ' + m.dose : ''}×${m.count}`).join('、');
-    const tails = [];
-    if (d.summary.overdue.length) tails.push(`漏喂 ${d.summary.overdue.length} 项`);
-    if (d.key === dateKey() && d.summary.upcoming.length) tails.push(`还有 ${d.summary.upcoming.length} 项待喂`);
-    lines.push(`用药：${medText}${tails.length ? `（${tails.join('，')}）` : ''}`);
+    for (const r of d.meds) {
+      const tail = r.missed ? '未喂' : r.actual ? `实际 ${r.actual}` : '';
+      lines.push(`${r.time}\t${r.name}\t${r.dose}${tail ? `\t${tail}` : ''}`);
+    }
   } else {
-    lines.push(`用药：无${
-      d.summary.overdue.length ? `（漏喂 ${d.summary.overdue.length} 项）` : ''
-    }`);
+    lines.push('-\t无用药\t-');
   }
+
+  const tails = [];
+  if (d.summary.overdue.length) tails.push(`漏喂 ${d.summary.overdue.length} 项`);
+  if (d.key === dateKey() && d.summary.upcoming.length) tails.push(`还有 ${d.summary.upcoming.length} 项待喂`);
+  if (tails.length) lines.push('', tails.join('，'));
 
   return lines.join('\n');
 }
@@ -142,22 +167,20 @@ function renderDayCard(key) {
   const feedOver = d.feed > d.feedGoal;
   const waterOver = d.water > d.waterGoal;
 
-  const medPills = d.meds
-    .map(
-      (m) =>
-        `<span class="summary-pill">${escapeHtml(m.name)}${
-          m.dose ? ' ' + escapeHtml(m.dose) : ''
-        }<em>×${m.count}</em></span>`
-    )
-    .join('');
-  const missedPill = d.summary.overdue.length
-    ? `<span class="summary-pill is-warn">漏喂 ${d.summary.overdue.length} 项</span>`
-    : '';
-  const pendingPill = key === dateKey() && d.summary.upcoming.length
-    ? `<span class="summary-pill is-muted">还有 ${d.summary.upcoming.length} 项待喂</span>`
-    : '';
-
-  const noMed = !medPills && !missedPill ? '<span class="summary-pill is-muted">无用药</span>' : '';
+  const medRows = d.meds.length
+    ? d.meds
+        .map(
+          (r) => `
+        <tr class="${r.missed ? 'is-missed' : ''}">
+          <td class="t-time">${escapeHtml(r.time)}</td>
+          <td class="t-name">${escapeHtml(r.name)}${
+            r.missed ? '<span class="t-tag">未喂</span>' : r.actual ? `<span class="t-tag is-ok">${escapeHtml(r.actual)}</span>` : ''
+          }</td>
+          <td class="t-dose">${escapeHtml(r.dose)}</td>
+        </tr>`
+        )
+        .join('')
+    : `<tr><td class="t-time">—</td><td class="t-name">无用药</td><td class="t-dose">—</td></tr>`;
 
   return `
     <div class="summary-card" data-date="${key}">
@@ -167,31 +190,54 @@ function renderDayCard(key) {
         <button class="summary-copy" type="button" data-copy-day="${key}" aria-label="复制这一天">复制</button>
       </div>
 
-      <div class="summary-stats">
-        <div class="summary-stat">
-          <span class="s-k">食量</span>
-          <span class="s-v"><b>${fmtNum(d.feed)}</b><em>/${fmtNum(d.feedGoal)} ${escapeHtml(d.feedCfg.unit || 'g')}</em></span>
-          ${feedOver ? `<span class="s-flag">+${fmtNum(d.feed - d.feedGoal)}</span>` : ''}
-        </div>
-        <div class="summary-stat">
-          <span class="s-k">饮水</span>
-          <span class="s-v"><b>${fmtNum(d.water)}</b><em>/${fmtNum(d.waterGoal)} ${escapeHtml(d.waterCfg.unit || 'ml')}</em></span>
-          ${waterOver ? `<span class="s-flag">+${fmtNum(d.water - d.waterGoal)}</span>` : ''}
-        </div>
-        <div class="summary-stat">
-          <span class="s-k">排便</span>
-          <span class="s-v"><b>${d.poop.count}</b><em> 次</em></span>
-          ${d.poop.detail ? `<span class="s-sub">${escapeHtml(d.poop.detail)}</span>` : ''}
-        </div>
-        <div class="summary-stat">
-          <span class="s-k">排尿</span>
-          <span class="s-v"><b>${d.peeCount}</b><em> 次</em></span>
-        </div>
-      </div>
+      <table class="summary-table">
+        <tbody>
+          <tr>
+            <th scope="row">食量</th>
+            <td>${fmtNum(d.feed)} / ${fmtNum(d.feedGoal)} ${escapeHtml(d.feedCfg.unit || 'g')}</td>
+            <td class="t-note">${feedOver ? `+${fmtNum(d.feed - d.feedGoal)}` : ''}</td>
+          </tr>
+          <tr>
+            <th scope="row">饮水</th>
+            <td>${fmtNum(d.water)} / ${fmtNum(d.waterGoal)} ${escapeHtml(d.waterCfg.unit || 'ml')}</td>
+            <td class="t-note">${waterOver ? `+${fmtNum(d.water - d.waterGoal)}` : ''}</td>
+          </tr>
+          <tr>
+            <th scope="row">排便</th>
+            <td>${d.poop.count} 次</td>
+            <td class="t-note">${escapeHtml(d.poop.detail || '')}</td>
+          </tr>
+          <tr>
+            <th scope="row">排尿</th>
+            <td>${d.peeCount} 次</td>
+            <td class="t-note"></td>
+          </tr>
+        </tbody>
+      </table>
 
-      <div class="summary-meds">
-        ${medPills}${missedPill}${pendingPill}${noMed}
-      </div>
+      <table class="summary-table summary-med-table">
+        <thead>
+          <tr><th>时间</th><th>用药</th><th>用量</th></tr>
+        </thead>
+        <tbody>${medRows}</tbody>
+      </table>
+
+      ${
+        d.summary.overdue.length || (key === dateKey() && d.summary.upcoming.length)
+          ? `<div class="summary-flags">
+               ${
+                 d.summary.overdue.length
+                   ? `<span class="summary-pill is-warn">漏喂 ${d.summary.overdue.length} 项</span>`
+                   : ''
+               }
+               ${
+                 key === dateKey() && d.summary.upcoming.length
+                   ? `<span class="summary-pill is-muted">还有 ${d.summary.upcoming.length} 项待喂</span>`
+                   : ''
+               }
+             </div>`
+          : ''
+      }
     </div>`;
 }
 

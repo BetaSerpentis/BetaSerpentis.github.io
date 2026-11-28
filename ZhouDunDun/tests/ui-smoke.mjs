@@ -393,20 +393,48 @@ async function runFlow(browser, baseURL, device) {
   ok('总结含排便次数', cardText.includes('排便'));
   ok('总结含用药清单', cardText.includes('泼尼松龙'));
   ok('总结含排尿次数', cardText.includes('排尿'));
+
+  // 表格结构：统计表 + 用药明细表（时间 / 用药 / 用量）
+  ok('总结用表格呈现', await todayCard.locator('table.summary-table').count() === 2);
+  ok(
+    '用药表头是「时间 / 用药 / 用量」',
+    await todayCard.evaluate((el) => {
+      const ths = [...el.querySelectorAll('.summary-med-table thead th')].map((t) => t.textContent.trim());
+      return ths.join(',') === '时间,用药,用量';
+    })
+  );
+  ok(
+    '用药表格每行都有时间/药名/用量',
+    await todayCard.evaluate((el) => {
+      const rows = [...el.querySelectorAll('.summary-med-table tbody tr')];
+      if (!rows.length) return false;
+      return rows.every((r) => {
+        const tds = [...r.querySelectorAll('td')];
+        return tds.length === 3 && tds[0].textContent.trim() && tds[1].textContent.trim() && tds[2].textContent.trim();
+      });
+    })
+  );
+  ok(
+    '用药表格里有打卡时间与剂量',
+    await todayCard.evaluate((el) => {
+      const txt = el.querySelector('.summary-med-table tbody').textContent;
+      return /\d{2}:\d{2}/.test(txt) && txt.includes('0.5 片');
+    })
+  );
   ok(
     '总结里排尿次数与今日一致',
     await todayCard.evaluate((el) => {
-      const stats = [...el.querySelectorAll('.summary-stat')];
-      const pee = stats.find((s) => s.textContent.includes('排尿'));
-      return !!pee && pee.textContent.includes('1');
+      const rows = [...el.querySelectorAll('.summary-table tr')];
+      const row = rows.find((r) => (r.querySelector('th') || {}).textContent?.includes('排尿'));
+      return !!row && row.textContent.includes('1');
     })
   );
   ok(
     '总结里的排便次数与今日一致',
     await todayCard.evaluate((el) => {
-      const stats = [...el.querySelectorAll('.summary-stat')];
-      const poop = stats.find((s) => s.textContent.includes('排便'));
-      return !!poop && poop.textContent.includes('2');
+      const rows = [...el.querySelectorAll('.summary-table tr')];
+      const row = rows.find((r) => (r.querySelector('th') || {}).textContent?.includes('排便'));
+      return !!row && row.textContent.includes('2');
     })
   );
   ok('总结卡可点击跳回那天', await page.locator('.summary-card').first().getAttribute('data-date') !== null);
@@ -418,6 +446,16 @@ async function runFlow(browser, baseURL, device) {
   const clipOne = await page.evaluate(() => navigator.clipboard.readText());
   ok('复制单日：剪贴板含日期', clipOne.includes('墩墩健康') && clipOne.includes('11月28日'), clipOne.slice(0, 40));
   ok('复制单日：含食量/饮水/排便/排尿/用药', ['食量', '饮水', '排便', '排尿', '用药'].every((k) => clipOne.includes(k)));
+  ok(
+    '复制单日：是制表符表格（含「时间\t用药\t用量」表头）',
+    clipOne.includes('时间\t用药\t用量'),
+    JSON.stringify(clipOne.split('\n').slice(-3))
+  );
+  ok(
+    '复制单日：用药行含时间与用量',
+    /\d{2}:\d{2}\t[^\t]+\t[^\t]+/.test(clipOne),
+    JSON.stringify(clipOne.split('\n').filter((l) => /^\d{2}:\d{2}/.test(l)))
+  );
   ok('复制单日提示', (await page.locator('.toast').textContent()).includes('已复制'));
 
   // 复制全部

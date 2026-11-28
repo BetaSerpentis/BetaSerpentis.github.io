@@ -194,8 +194,11 @@ try {
     // --- 总结页 ---
     await page.click('[data-view="summary"]');
     await page.waitForSelector('.view-summary');
-    await checkContrast(page, '.summary-stat .s-k', '总结统计标签');
-    await checkContrast(page, '.summary-stat .s-v b', '总结统计数值');
+    await checkContrast(page, '.summary-table th[scope="row"]', '总结表格行标签');
+    await checkContrast(page, '.summary-table td', '总结表格数值');
+    await checkContrast(page, '.summary-table .t-note', '总结表格备注');
+    await checkContrast(page, '.summary-med-table .t-time', '用药表时间列');
+    await checkContrast(page, '.summary-med-table .t-dose', '用药表用量列');
     await checkContrast(page, '.summary-pill', '总结用药 pill');
     await checkContrast(page, '.summary-pill.is-warn', '总结漏喂 pill');
     await checkContrast(page, '.summary-copy-all', '复制全部按钮');
