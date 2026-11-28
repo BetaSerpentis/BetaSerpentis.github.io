@@ -15,6 +15,19 @@
   --green: #12a150;
   --green-soft: #e9f8ef;
 
+  /* 文字与填充专用色：填充色够深才能配白字，文字色够深才够对比 */
+  --orange-fill: #c2410c;
+  --orange-ink: #9a3412;
+  --red-text: #c02b2f;
+  --red-fill: #b91c1c;
+  --green-text: #0f7a3d;
+
+  /* 表面色（暗色主题会覆盖，避免出现「浅色字 + 亮色底」） */
+  --surface-2: #f4ebe2;
+  --surface-3: #efe3d6;
+  --overdue-bg: #fff6f6;
+  --overdue-line: #efb9bd;
+
   --radius-lg: 20px;
   --radius-md: 16px;
   --radius-sm: 12px;
@@ -109,7 +122,7 @@ select {
   margin: 6px 0 0;
   padding: 9px 13px;
   border-radius: var(--radius-sm);
-  background: #fff;
+  background: var(--card);
   border: 1px solid var(--line);
   font-size: 13px;
   color: var(--ink-soft);
@@ -128,8 +141,8 @@ select {
 
 .statusbar.is-overdue {
   background: var(--red-soft);
-  border-color: #f8cfd0;
-  color: #a3282c;
+  border-color: var(--overdue-line);
+  color: var(--red-text);
 }
 
 .statusbar.is-overdue .dot {
@@ -138,8 +151,8 @@ select {
 
 .statusbar.is-clear {
   background: var(--green-soft);
-  border-color: #cdeedb;
-  color: #0d7c3d;
+  border-color: var(--green-soft);
+  color: var(--green-text);
 }
 
 .statusbar.is-clear .dot {
@@ -215,7 +228,7 @@ select {
 }
 
 .day-switch-label .rel {
-  color: var(--orange);
+  color: var(--orange-ink);
 }
 
 .day-switch-label .back {
@@ -293,12 +306,21 @@ select {
 }
 
 .slot.is-overdue {
-  border-color: #f5c2c4;
-  background: #fffafa;
+  border-color: var(--overdue-line);
+  background: var(--overdue-bg);
+}
+
+.slot.is-overdue::before {
+  background: var(--red);
+}
+
+.slot.is-overdue .slot-name {
+  color: var(--ink);
+  font-weight: 700;
 }
 
 .slot.is-overdue .slot-time {
-  color: var(--red);
+  color: var(--red-text);
 }
 
 .slot.is-future {
@@ -331,7 +353,7 @@ select {
 
 .slot.is-done .slot-check .ring {
   background: var(--green);
-  border-color: var(--green);
+  border-color: var(--green-text);
 }
 
 .slot-check svg {
@@ -348,7 +370,7 @@ select {
 }
 
 .slot.is-overdue .slot-check .ring {
-  border-color: var(--red);
+  border-color: var(--red-text);
   border-style: dashed;
 }
 
@@ -370,7 +392,7 @@ select {
   place-items: center;
   overflow: hidden;
   font-size: 19px;
-  color: var(--orange-dark);
+  color: var(--orange-ink);
 }
 
 .slot-photo img {
@@ -421,7 +443,7 @@ select {
   display: block;
   font-size: 10.5px;
   font-weight: 600;
-  color: var(--red);
+  color: var(--red-text);
   text-align: right;
   letter-spacing: 0;
   margin-top: -1px;
@@ -440,7 +462,7 @@ select {
 }
 
 .slot-more:active {
-  color: var(--orange);
+  color: var(--orange-ink);
 }
 
 /* 空状态 */
@@ -462,7 +484,7 @@ select {
 }
 
 .empty .link {
-  color: var(--orange-dark);
+  color: var(--orange-ink);
   font-weight: 650;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -512,7 +534,7 @@ select {
 }
 
 .intake-value.is-over b {
-  color: var(--green);
+  color: var(--green-text);
 }
 
 .intake-value .over-flag {
@@ -520,7 +542,7 @@ select {
   margin-left: 5px;
   font-size: 11px;
   font-weight: 700;
-  color: var(--green);
+  color: var(--green-text);
   background: var(--green-soft);
   border-radius: 999px;
   padding: 1.5px 7px;
@@ -587,7 +609,7 @@ select {
   height: 40px;
   position: relative;
   border-radius: 12px;
-  background: #f8f1ea;
+  background: var(--surface-2);
   color: var(--ink);
   font-size: 14.5px;
   font-weight: 700;
@@ -615,7 +637,7 @@ select {
 
 .step-btn.plus {
   background: var(--orange-soft);
-  color: var(--orange-dark);
+  color: var(--orange-ink);
 }
 
 .step-btn.plus:active {
@@ -654,8 +676,8 @@ select {
 }
 
 .chip.is-active {
-  background: var(--orange);
-  border-color: var(--orange);
+  background: var(--orange-fill);
+  border-color: var(--orange-fill);
   color: #fff;
   box-shadow: 0 3px 9px rgba(249, 115, 22, 0.28);
 }
@@ -675,7 +697,7 @@ select {
 
 .record-group-head .missed {
   margin-left: auto;
-  color: var(--red);
+  color: var(--red-text);
   font-weight: 650;
 }
 
@@ -740,7 +762,7 @@ select {
 
 .record .r-del:active {
   background: var(--red-soft);
-  color: var(--red);
+  color: var(--red-text);
 }
 
 .record.is-med .r-icon,
@@ -839,7 +861,7 @@ select {
   border-radius: var(--radius-sm);
   background: #fff;
   border: 1px dashed #e2cdb9;
-  color: var(--orange-dark);
+  color: var(--orange-ink);
   font-weight: 650;
   font-size: 14.5px;
   display: flex;
@@ -908,7 +930,7 @@ select {
   height: 34px;
   padding: 0 9px;
   border-radius: 10px;
-  background: #f7efe7;
+  background: var(--surface-2);
   color: var(--ink-soft);
   font-size: 13px;
   font-weight: 650;
@@ -951,7 +973,7 @@ select {
   border-radius: var(--radius-sm);
   background: #fff;
   border: 1px solid var(--line);
-  color: var(--red);
+  color: var(--red-text);
   font-weight: 650;
   font-size: 14.5px;
 }
@@ -1019,7 +1041,7 @@ select {
 }
 
 .tab.is-active {
-  color: var(--orange-dark);
+  color: var(--orange-ink);
 }
 
 .tab.is-active .tab-ico {
@@ -1036,7 +1058,7 @@ select {
   height: 16px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--red);
+  background: var(--red-fill);
   color: #fff;
   font-size: 10px;
   font-weight: 700;
@@ -1162,7 +1184,7 @@ select {
   flex: 1;
   height: 48px;
   border-radius: 14px;
-  background: var(--orange);
+  background: var(--orange-fill);
   color: #fff;
   font-weight: 700;
   font-size: 16px;
@@ -1170,7 +1192,7 @@ select {
 }
 
 .btn-primary:active {
-  background: var(--orange-dark);
+  background: #9a3412;
   transform: scale(0.99);
 }
 
@@ -1183,21 +1205,21 @@ select {
   height: 48px;
   padding: 0 18px;
   border-radius: 14px;
-  background: #f3e9df;
+  background: var(--surface-3);
   color: var(--ink);
-  font-weight: 650;
+  font-weight: 700;
   font-size: 15px;
 }
 
 .btn-ghost:active {
-  background: #eadfd3;
+  background: var(--surface-2);
 }
 
 .btn-danger {
   flex: 1;
   height: 48px;
   border-radius: 14px;
-  background: var(--red);
+  background: var(--red-fill);
   color: #fff;
   font-weight: 700;
   font-size: 16px;
@@ -1248,7 +1270,7 @@ select {
   place-items: center;
   overflow: hidden;
   font-size: 24px;
-  color: var(--orange-dark);
+  color: var(--orange-ink);
   flex: 0 0 auto;
 }
 
@@ -1289,7 +1311,7 @@ select {
 .sched-type {
   font-size: 13.5px;
   font-weight: 700;
-  color: var(--orange-dark);
+  color: var(--orange-ink);
 }
 
 .sched-del {
@@ -1303,7 +1325,7 @@ select {
 
 .sched-del:active {
   background: var(--red-soft);
-  color: var(--red);
+  color: var(--red-text);
 }
 
 .time-chips {
@@ -1317,7 +1339,7 @@ select {
   align-items: center;
   gap: 5px;
   background: var(--orange-soft);
-  color: var(--orange-dark);
+  color: var(--orange-ink);
   border-radius: 10px;
   padding: 7px 10px;
   font-size: 14px;
@@ -1411,7 +1433,7 @@ select {
 
 .seg button.is-active {
   background: #fff;
-  color: var(--orange-dark);
+  color: var(--orange-ink);
   box-shadow: 0 1px 4px rgba(120, 80, 40, 0.12);
 }
 
@@ -1498,6 +1520,13 @@ select {
     --orange-soft: #38241666;
     --red-soft: #3a1a1b;
     --green-soft: #16301f;
+    --surface-2: #2c231d;
+    --surface-3: #352a23;
+    --orange-ink: #ffb877;
+    --red-text: #ff8a8e;
+    --green-text: #5fd497;
+    --overdue-bg: #2a1a1b;
+    --overdue-line: #6d3a3d;
     --shadow-card: 0 2px 10px rgba(0, 0, 0, 0.3);
   }
   body {
@@ -1523,9 +1552,6 @@ select {
   }
   .progress {
     background: #2e2620;
-  }
-  .step-btn {
-    background: #2b221c;
   }
   .step-btn.plus {
     background: #3a2717;
@@ -1576,24 +1602,41 @@ select {
   }
 }
 
-/* 「＋ 时间」chip 内嵌原生 time picker */
-.time-chip.add {
-  position: relative;
-  overflow: hidden;
-  cursor: pointer;
+/* 「＋ 时间」：点开后内联显示可用的原生时间选择器 */
+.new-time-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px;
 }
 
-.time-chip.add input[type='time'] {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  border: 0;
-  padding: 0;
-  margin: 0;
-  font-size: 16px;
-  cursor: pointer;
+.new-time-row input[type='time'] {
+  flex: 1;
+  height: 42px;
+  font-size: 17px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.mini-btn {
+  flex: 0 0 auto;
+  height: 42px;
+  padding: 0 16px;
+  border-radius: 11px;
+  background: var(--orange-fill);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.mini-btn:active {
+  background: #9a3412;
+}
+
+.mini-btn.ghost {
+  background: var(--surface-2);
+  color: var(--ink);
 }
 
 /* 每周固定几日：星期选择 */
@@ -1616,8 +1659,8 @@ select {
 }
 
 .wd-chip.is-on {
-  background: var(--orange);
-  border-color: var(--orange);
+  background: var(--orange-fill);
+  border-color: var(--orange-fill);
   color: #fff;
   box-shadow: 0 2px 8px rgba(249, 115, 22, 0.28);
 }
@@ -1633,7 +1676,7 @@ select {
     color: var(--ink-soft);
   }
   .wd-chip.is-on {
-    background: var(--orange);
+    background: var(--orange-fill);
     color: #fff;
   }
 }

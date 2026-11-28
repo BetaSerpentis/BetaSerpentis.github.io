@@ -118,28 +118,30 @@ async function runFlow(browser, baseURL, device) {
   await page.click('[data-act="add-sch"]');
   await page.waitForSelector('[data-pick-type="fixed"]');
   await page.click('[data-pick-type="fixed"]');
-  await page.waitForSelector('[data-new-time]');
+  await page.waitForSelector('[data-add-time]');
 
-  // 先把默认 08:00 改成 00:01（确保当天一定是「逾期未喂」状态）
+  // 先把默认 08:00 删掉，改成 00:01（确保当天一定是「逾期未喂」状态）
   await page.evaluate(() => {
     const del = document.querySelector('[data-del-time]');
     if (del) del.click();
   });
-  await page.waitForSelector('[data-new-time]');
-  await page.evaluate(() => {
-    const input = document.querySelector('[data-new-time]');
-    input.value = '00:01';
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await page.waitForTimeout(120);
+  await page.waitForSelector('[data-add-time]');
+
+  // 新增时间：＋ 时间 → 常驻可见的 input + 添加按钮
+  await page.click('[data-add-time]');
+  await page.waitForSelector('.new-time-input');
+  ok('点「＋ 时间」后出现可见的时间输入框', await page.locator('.new-time-input').isVisible());
+  await page.fill('.new-time-input', '00:01');
+  await page.click('[data-confirm-time]');
+  await page.waitForTimeout(150);
+  ok('添加后生成 00:01 的 chip', (await page.locator('.time-chip:not(.add)').first().textContent()).includes('00:01'));
 
   // 再加一个 23:58（当天一定还没到）
-  await page.evaluate(() => {
-    const input = document.querySelector('[data-new-time]');
-    input.value = '23:58';
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await page.waitForTimeout(120);
+  await page.click('[data-add-time]');
+  await page.waitForSelector('.new-time-input');
+  await page.fill('.new-time-input', '23:58');
+  await page.click('[data-confirm-time]');
+  await page.waitForTimeout(150);
 
   ok('计划卡片出现 2 个时间 chip', await page.locator('.time-chip:not(.add)').count() === 2);
   await page.screenshot({ path: join(SHOTS, `${device.label}-3-med-editor.png`) });

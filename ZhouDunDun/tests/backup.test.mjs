@@ -97,7 +97,7 @@ try {
   await page.click('[data-act="add-sch"]');
   await page.waitForSelector('[data-pick-type="fixed"]');
   await page.click('[data-pick-type="fixed"]');
-  await page.waitForSelector('[data-new-time]');
+  await page.waitForSelector('[data-add-time]');
 
   // 计划 2：每周三、周六
   await page.click('[data-act="add-sch"]');

@@ -289,7 +289,8 @@ prefs -> { reminderMode: 'inapp' | 'ics', theme: 'light' }
 ```bash
 cd ZhouDunDun
 node tests/schedule.test.mjs    # 日程展开单测 43 项（含 weekly）
-node tests/ui-smoke.mjs         # 视口冒烟 102 项（440×956 / 390×844）
+node tests/ui-smoke.mjs         # 视口冒烟 106 项（440×956 / 390×844）
+node tests/contrast.test.mjs    # 亮色/暗色文字对比度 38 项（WCAG ≥4.5）
 node tests/backup.test.mjs      # 备份导出/导入完整性往返 46 项
 sh tools/make-icons.sh          # 从照片重新生成图标（ffmpeg）
 ```
@@ -326,3 +327,17 @@ sh tools/make-icons.sh          # 从照片重新生成图标（ffmpeg）
 - 食水：`name` / `goal` / `step` / `unit`（feed 与 water 各自独立）
 - 记录：全部用药打卡（含补记时间、剂量快照）与全部食水加减流水
 - 提醒偏好：`prefs.inAppReminder` / `overdueHighlight`
+
+---
+
+## 13. v1.2 可读性修复（2026-11-28 第三轮）
+
+| # | 问题 | 修复 |
+|---|---|---|
+| 1 | 「取消」按钮字色与底图太接近 | 根因是**系统深色模式**下 `.btn-ghost` 背景仍是亮米色而文字变成了浅色（浅字亮底）。引入 `--surface-2/3` 语义色变量，暗色下自动切换，字重加到 700；顺带把 `.statusbar`、`.unit-tag`、`.step-btn`、`.time-chip` 等硬编码亮底全部换成变量 |
+| 2 | 逾期卡片底图与药名太接近 | 同上（暗色下逾期卡还是白粉底 + 浅色字）。新增 `--overdue-bg` / `--overdue-line`，暗色为暗红底；药名加深加粗，左侧色条改红色；逾期时间文字改用 `--red-text`（暗色为亮红） |
+| 3 | 「＋ 时间」滚轮弹一下就消失 | 原来是把透明的 `<input type="time">` 覆盖在 chip 里，iOS 上一弹出滚轮就因失焦关闭。改为点「＋ 时间」**内联展开一个常驻可见的时间输入框 + 添加/取消按钮**（默认值为当前时间 +1 小时，抹到 5 分钟） |
+
+顺带（对比度测试发现，非用户提出）：白字配亮橙 `#F97316` 只有 **2.8:1**，达不到 WCAG 4.5。新增 `--orange-fill: #c2410c`（5.18:1）用于「保存 / 添加 / 选中页签 / 星期选中」等白字填充，`--orange` 继续用于进度条和装饰；`--red-fill: #b91c1c` 用于危险按钮与角标；`--orange-ink` / `--red-text` / `--green-text` 统一文字色（暗色下换成亮版本）。
+
+新增 `tests/contrast.test.mjs`：在 light/dark 两种 `prefers-color-scheme` 下对 19 组文字/背景算 WCAG 对比度并断言 ≥4.5，防止再次出现「看不见的字」。

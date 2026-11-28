@@ -155,6 +155,7 @@ let draft = null;
 let draftPhoto = null;
 let draftPhotoUrl = null;
 let pickerOpen = false;
+let addingTimeFor = null;
 
 function newMed() {
   return {
@@ -168,6 +169,13 @@ function newMed() {
     schedules: [],
     createdAt: new Date().toISOString(),
   };
+}
+
+/** 新增时间的默认值（当前时间 +1 小时，抹到 5 分钟） */
+function defaultNewTime() {
+  const d = new Date();
+  d.setHours(d.getHours() + 1, Math.floor(d.getMinutes() / 5) * 5, 0, 0);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 
 function emptySchedule(type) {
@@ -191,13 +199,26 @@ function renderScheduleCard(sch) {
           `<button class="time-chip" type="button" data-del-time="${i}">${escapeHtml(t)}<span class="x">✕</span></button>`
       )
       .join('');
+    const adding = addingTimeFor === sch.id;
     inner = `
       <div class="time-chips">
         ${chips}
-        <label class="time-chip add">＋ 时间
-          <input type="time" data-new-time="${sch.id}" aria-label="添加时间">
-        </label>
-      </div>`;
+        ${
+          adding
+            ? ''
+            : `<button class="time-chip add" type="button" data-add-time="${sch.id}">＋ 时间</button>`
+        }
+      </div>
+      ${
+        adding
+          ? `<div class="new-time-row">
+               <input type="time" class="new-time-input" data-new-time="${sch.id}"
+                 value="${defaultNewTime()}" aria-label="选择要添加的时间">
+               <button class="mini-btn" type="button" data-confirm-time="${sch.id}">添加</button>
+               <button class="mini-btn ghost" type="button" data-cancel-time="${sch.id}">取消</button>
+             </div>`
+          : ''
+      }`;
   } else if (sch.type === 'weekly') {
     const days = (sch.weekdays || []).map(Number);
     const chips = ['日', '一', '二', '三', '四', '五', '六']
@@ -349,6 +370,8 @@ export function openMedEditor(medId) {
   draftPhotoUrl = existing ? existing.__url || null : null;
 
   const isNew = !existing;
+  pickerOpen = false;
+  addingTimeFor = null;
 
   editorModal = openSheet({
     title: isNew ? '添加药品' : '编辑药品',
@@ -514,16 +537,44 @@ function mountEditor(api) {
     });
   });
 
-  // 固定时刻：选完时间自动变成 chip（原生 time picker）
-  body.querySelectorAll('[data-new-time]').forEach((input) => {
-    input.addEventListener('change', () => {
+  // 固定时刻：＋ 时间 → 展开一个常驻可见的时间选择行（不要用透明覆盖的 input，
+  // 那样 iOS 上滚轮一弹出就会失焦关闭）
+  body.querySelectorAll('[data-add-time]').forEach((btn) => {
+    btn.addEventListener('click', () => {
       syncDraftFromDom(body);
-      const sch = draft.schedules.find((s) => s.id === input.dataset.newTime);
-      if (!sch || !input.value) return;
-      if (!sch.times.includes(input.value)) {
-        sch.times.push(input.value);
+      addingTimeFor = btn.dataset.addTime;
+      remountEditor(api);
+      const input = body.querySelector('.new-time-input');
+      if (input) {
+        // 展开后自动聚焦，iOS 会直接弹滚轮
+        input.focus({ preventScroll: false });
+      }
+    });
+  });
+
+  body.querySelectorAll('[data-confirm-time]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      syncDraftFromDom(body);
+      const input = body.querySelector('.new-time-input');
+      const sch = draft.schedules.find((s) => s.id === btn.dataset.confirmTime);
+      if (!sch) return;
+      const value = input && input.value;
+      if (!value) {
+        toast('先选一个时间');
+        return;
+      }
+      if (!sch.times.includes(value)) {
+        sch.times.push(value);
         sch.times.sort();
       }
+      addingTimeFor = null;
+      remountEditor(api);
+    });
+  });
+
+  body.querySelectorAll('[data-cancel-time]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      addingTimeFor = null;
       remountEditor(api);
     });
   });
