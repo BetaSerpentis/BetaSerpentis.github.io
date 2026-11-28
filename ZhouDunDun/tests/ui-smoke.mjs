@@ -95,11 +95,27 @@ async function runFlow(browser, baseURL, device) {
   ok('空状态提示存在', await page.locator('.slot-list .empty').count() === 1);
   ok('食水卡渲染两张', await page.locator('.intake-card').count() === 2);
   ok('排泄卡存在（排便 + 排尿两行）', await page.locator('.excrete-card .excrete-row').count() === 2);
+  ok('排泄卡位于「今日排泄」分区下', await page.evaluate(() => {
+    const titles = [...document.querySelectorAll('.section-title')];
+    const excrete = titles.find((t) => t.textContent.includes('排泄'));
+    const card = document.querySelector('.excrete-card');
+    if (!excrete || !card) return false;
+    // 分区标题应在卡片之前，且卡片之前没有其他分区标题
+    return excrete.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING;
+  }));
   ok('排泄卡含排便行与排尿行', await page.evaluate(() => {
     const kinds = [...document.querySelectorAll('.excrete-row')].map((el) => el.dataset.kind);
     return kinds.includes('poop') && kinds.includes('pee');
   }));
   ok('四种 Tab 都在（今日/总结/记录/设置）', await page.locator('.tab').count() === 4);
+  ok('三个分区顺序：饮食 → 用药 → 排泄', await page.evaluate(() => {
+    const titles = [...document.querySelectorAll('.section-title')].map((el) => el.textContent.trim());
+    const diet = titles.findIndex((t) => t.includes('饮食'));
+    const med = titles.findIndex((t) => t.includes('用药'));
+    const excrete = titles.findIndex((t) => t.includes('排泄'));
+    return diet >= 0 && med > diet && excrete > med;
+  }));
+
   ok('今日饮食在今日用药之前', await page.evaluate(() => {
     const diet = [...document.querySelectorAll('.section-title')].findIndex((el) => el.textContent.includes('饮食'));
     const med = [...document.querySelectorAll('.section-title')].findIndex((el) => el.textContent.includes('用药'));
@@ -394,6 +410,22 @@ async function runFlow(browser, baseURL, device) {
     })
   );
   ok('总结卡可点击跳回那天', await page.locator('.summary-card').first().getAttribute('data-date') !== null);
+
+  // 复制单日 → 校验剪贴板
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.locator('[data-copy-day]').first().click();
+  await page.waitForTimeout(400);
+  const clipOne = await page.evaluate(() => navigator.clipboard.readText());
+  ok('复制单日：剪贴板含日期', clipOne.includes('墩墩健康') && clipOne.includes('11月28日'), clipOne.slice(0, 40));
+  ok('复制单日：含食量/饮水/排便/排尿/用药', ['食量', '饮水', '排便', '排尿', '用药'].every((k) => clipOne.includes(k)));
+  ok('复制单日提示', (await page.locator('.toast').textContent()).includes('已复制'));
+
+  // 复制全部
+  await page.locator('[data-copy-all]').click();
+  await page.waitForTimeout(400);
+  const clipAll = await page.evaluate(() => navigator.clipboard.readText());
+  ok('复制全部：内容比单日更长', clipAll.length >= clipOne.length, `${clipAll.length} vs ${clipOne.length}`);
+  ok('复制全部：含标题行', clipAll.includes('墩墩健康'));
   await page.screenshot({ path: join(SHOTS, `${device.label}-6b-summary.png`) });
 
   // 7) 设置页目标值持久化

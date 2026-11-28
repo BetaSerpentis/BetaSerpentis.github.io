@@ -289,8 +289,8 @@ prefs -> { reminderMode: 'inapp' | 'ics', theme: 'light' }
 ```bash
 cd ZhouDunDun
 node tests/schedule.test.mjs    # 日程展开单测 43 项（含 weekly）
-node tests/ui-smoke.mjs         # 视口冒烟 176 项（440×956 / 390×844）
-node tests/contrast.test.mjs    # 亮色/暗色文字对比度 62 项（WCAG ≥4.5）
+node tests/ui-smoke.mjs         # 视口冒烟 190 项（440×956 / 390×844）
+node tests/contrast.test.mjs    # 亮色/暗色文字对比度 66 项（WCAG ≥4.5）
 node tests/export.test.mjs      # 导出备份三条路径 18 项
 node tests/backup.test.mjs      # 备份导出/导入完整性往返 56 项
 sh tools/make-icons.sh          # 从照片重新生成图标（ffmpeg）
@@ -413,3 +413,41 @@ sh tools/make-icons.sh          # 从照片重新生成图标（ffmpeg）
 - 记录页：排尿记录（💧 排尿）纳入「饮食」筛选，分组摘要加「尿 N 次」
 - 测试：ui-smoke 176、backup 56、contrast 62（新增排泄卡两行与排尿 chip）
 - `sw.js` 版本 bump `zhoudun-v7`
+
+---
+
+## 18. v1.7：排泄独立分区 + 总结一键复制（2026-11-28 第八轮）
+
+### 今日页结构（三个分区）
+
+```
+今日饮食   → 罐头 / 饮水
+今日用药   → 时间线（未完成在上，已完成沉底）
+今日排泄   → 排泄卡（💩 排便 / 💧 排尿 两行），分区右侧显示「便 2 · 尿 1」
+```
+
+排泄卡从"贴着饮食"改到**用药下方**并配独立分区标题，与饮食/用药的视觉层级一致。`refreshToday()` 局部刷新时同步更新分区右侧汇总。
+
+### 总结页复制
+
+- 顶部「**复制全部**」：把列表里所有有内容的日子拼成纯文本
+- 每张卡右上角「**复制**」：只复制那一天
+- 文本格式（每段之间空行）：
+
+```
+墩墩健康 · 11月28日 周六（今天）
+食量：90 / 85 g（超出 5）
+饮水：50 / 200 ml
+排便：2 次（成形 1 · 偏软 1）
+排尿：1 次
+用药：泼尼松龙 0.5 片×1、甲硝唑 0.25 ml×1（漏喂 3 项，还有 1 项待喂）
+```
+
+- 复制实现：同步在点击回调里生成文本 → `navigator.clipboard.writeText`（iOS 需要用户手势，所以不能先 await 别的东西）→ 失败回退 `execCommand('copy')` → 再失败弹层展示文本让用户长按手动复制
+- 点复制按钮不会触发卡片跳转（`ev.target.closest('[data-copy-day]')` 拦截）
+
+### 测试
+
+- `ui-smoke` 190 项：新增「三个分区顺序（饮食→用药→排泄）」「排泄卡在今日排泄分区下」「复制单日/复制全部（真实读取剪贴板内容并校验含 食量/饮水/排便/排尿/用药）」
+- `contrast` 66 项：新增两个复制按钮（6.6:1 / 5.5:1）
+- `sw.js` 版本 bump `zhoudun-v8`

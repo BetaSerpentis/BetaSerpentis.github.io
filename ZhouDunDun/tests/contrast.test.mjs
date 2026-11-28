@@ -198,6 +198,8 @@ try {
     await checkContrast(page, '.summary-stat .s-v b', '总结统计数值');
     await checkContrast(page, '.summary-pill', '总结用药 pill');
     await checkContrast(page, '.summary-pill.is-warn', '总结漏喂 pill');
+    await checkContrast(page, '.summary-copy-all', '复制全部按钮');
+    await checkContrast(page, '.summary-copy', '复制单日按钮');
     await page.screenshot({ path: join(SHOTS, `contrast-${scheme}-summary.png`) });
 
     // --- 记录页 ---

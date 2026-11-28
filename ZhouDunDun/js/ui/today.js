@@ -165,6 +165,15 @@ function peeChips(pees) {
     .join('');
 }
 
+function excreteSummaryText(key) {
+  const poop = store.poopLogsOnDate(key).length;
+  const pee = store.peeLogsOnDate(key).length;
+  const parts = [];
+  if (poop) parts.push(`便 ${poop}`);
+  if (pee) parts.push(`尿 ${pee}`);
+  return parts.join(' · ');
+}
+
 function renderPoop(key) {
   const poops = store.poopLogsOnDate(key);
   const pees = store.peeLogsOnDate(key);
@@ -352,13 +361,18 @@ export function renderTodayHTML() {
       </div>
       ${renderIntake('feed')}
       ${renderIntake('water')}
-      ${renderPoop(key)}
 
       <div class="section-head">
         <h2 class="section-title">${isToday ? '今日用药' : '用药安排'}</h2>
         <span class="section-note" data-role="med-progress">${medProgressText(slots, summary)}</span>
       </div>
       <div class="slot-list">${renderSlotList(key, slots, summary)}</div>
+
+      <div class="section-head">
+        <h2 class="section-title">${isToday ? '今日排泄' : '排泄记录'}</h2>
+        <span class="section-note" data-role="excrete-progress">${excreteSummaryText(key)}</span>
+      </div>
+      ${renderPoop(key)}
     </section>`;
 }
 
@@ -388,6 +402,8 @@ export function refreshToday(root, kind = 'all') {
       tmp.innerHTML = renderPoop(store.state.dateKey).trim();
       poopCard.outerHTML = tmp.firstElementChild.outerHTML;
     }
+    const excreteNote = root.querySelector('[data-role="excrete-progress"]');
+    if (excreteNote) excreteNote.textContent = excreteSummaryText(store.state.dateKey);
     bindPoop(root);
   }
 
