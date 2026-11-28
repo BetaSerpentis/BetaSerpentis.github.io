@@ -68,6 +68,11 @@ try {
     hasTouch: true,
   });
   const page = await ctx.newPage();
+  // 这条用例验证下载路径，禁用 Web Share 避免走系统分享
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', { value: undefined, configurable: true });
+    Object.defineProperty(navigator, 'canShare', { value: undefined, configurable: true });
+  });
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message));
   page.on('console', (m) => {

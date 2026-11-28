@@ -151,6 +151,44 @@ export function renderSettingsHTML() {
 
 // ---------------- 编辑药品 ----------------
 
+// ---------- 备份预生成 ----------
+// iOS 上「await 之后再触发分享/下载」会被判为非用户手势而失败，
+// 所以进入设置页时先把备份生成好，点击时同步触发。 */
+let backupCache = null; // { blob, fileName, version }
+let backupTask = null;
+
+async function buildBackup(version) {
+  const data = await store.exportBackup();
+  const json = JSON.stringify(data, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  backupCache = { blob, fileName: `zhoudun-backup-${dateKey()}.json`, version };
+  return backupCache;
+}
+
+function ensureBackup() {
+  const version = store.state.dataVersion || 0;
+  if (backupCache && backupCache.version === version) return;
+  if (backupTask) return;
+  backupTask = buildBackup(version)
+    .catch((e) => console.error('预生成备份失败', e))
+    .finally(() => {
+      backupTask = null;
+    });
+}
+
+/** 兜底：a[download]（桌面/安卓可用；iOS 会打开预览） */
+function downloadBackup(blob, fileName) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.rel = 'noopener';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 let draft = null;
 let draftPhoto = null;
 let draftPhotoUrl = null;
@@ -643,6 +681,9 @@ function setByPath(obj, path, value) {
 }
 
 export function bindSettings(root) {
+  // 进设置页就把备份准备好（点击时才能同步触发分享/下载）
+  ensureBackup();
+
   // 药品行
   root.querySelectorAll('[data-med-id]').forEach((row) => {
     row.addEventListener('click', () => openMedEditor(row.dataset.medId));
@@ -674,23 +715,47 @@ export function bindSettings(root) {
     });
   });
 
-  // 导出
-  root.querySelector('[data-act="export"]')?.addEventListener('click', async () => {
+  // 导出：iOS 优先走系统分享（可「存储到文件」或 AirDrop 到电脑），其余走下载
+  root.querySelector('[data-act="export"]')?.addEventListener('click', () => {
+    const version = store.state.dataVersion || 0;
+    if (!backupCache || backupCache.version !== version) {
+      ensureBackup();
+      toast('备份正在生成，请稍后再点一次');
+      return;
+    }
+
+    const { blob, fileName } = backupCache;
+    let file = null;
     try {
-      const data = await store.exportBackup();
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `zhoudun-backup-${dateKey()}.json`;
-      document.body.append(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 3000);
+      file = new File([blob], fileName, { type: 'application/json' });
+    } catch (e) {
+      file = null;
+    }
+
+    if (file && navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+      navigator
+        .share({ files: [file], title: '墩墩健康备份' })
+        .then(() => toast('已打开分享，选「存储到文件」保存即可'))
+        .catch((err) => {
+          if (err && err.name === 'AbortError') return; // 用户取消，不算失败
+          console.warn('分享失败，回退下载', err);
+          try {
+            downloadBackup(blob, fileName);
+            toast('已通过下载导出');
+          } catch (e2) {
+            console.error(e2);
+            toast(`导出失败：${(e2 && (e2.message || e2.name)) || '未知错误'}`, { duration: 5000 });
+          }
+        });
+      return;
+    }
+
+    try {
+      downloadBackup(blob, fileName);
       toast('备份已导出');
     } catch (e) {
       console.error(e);
-      toast('导出失败');
+      toast(`导出失败：${(e && (e.message || e.name)) || '未知错误'}`, { duration: 5000 });
     }
   });
 

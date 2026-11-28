@@ -174,7 +174,16 @@ function renderSlotList(key, slots, summary) {
       <span class="link" data-act="goto-settings">去设置里添加墩墩的药</span>
     </div>`;
   }
-  return slots.map(renderSlot).join('');
+
+  // 未完成的排前面（各自再按时间排序），这样最上面永远是还没喂的
+  const doneSet = store.logIdSetOnDate(key);
+  const ordered = slots.slice().sort((a, b) => {
+    const aDone = doneSet.has(a.key) ? 1 : 0;
+    const bDone = doneSet.has(b.key) ? 1 : 0;
+    if (aDone !== bDone) return aDone - bDone;
+    return a.at - b.at || a.medName.localeCompare(b.medName, 'zh');
+  });
+  return ordered.map(renderSlot).join('');
 }
 
 function medProgressText(slots, summary) {

@@ -289,8 +289,9 @@ prefs -> { reminderMode: 'inapp' | 'ics', theme: 'light' }
 ```bash
 cd ZhouDunDun
 node tests/schedule.test.mjs    # 日程展开单测 43 项（含 weekly）
-node tests/ui-smoke.mjs         # 视口冒烟 106 项（440×956 / 390×844）
+node tests/ui-smoke.mjs         # 视口冒烟 116 项（440×956 / 390×844）
 node tests/contrast.test.mjs    # 亮色/暗色文字对比度 38 项（WCAG ≥4.5）
+node tests/export.test.mjs      # 导出备份三条路径 18 项
 node tests/backup.test.mjs      # 备份导出/导入完整性往返 46 项
 sh tools/make-icons.sh          # 从照片重新生成图标（ffmpeg）
 ```
@@ -341,3 +342,23 @@ sh tools/make-icons.sh          # 从照片重新生成图标（ffmpeg）
 顺带（对比度测试发现，非用户提出）：白字配亮橙 `#F97316` 只有 **2.8:1**，达不到 WCAG 4.5。新增 `--orange-fill: #c2410c`（5.18:1）用于「保存 / 添加 / 选中页签 / 星期选中」等白字填充，`--orange` 继续用于进度条和装饰；`--red-fill: #b91c1c` 用于危险按钮与角标；`--orange-ink` / `--red-text` / `--green-text` 统一文字色（暗色下换成亮版本）。
 
 新增 `tests/contrast.test.mjs`：在 light/dark 两种 `prefers-color-scheme` 下对 19 组文字/背景算 WCAG 对比度并断言 ≥4.5，防止再次出现「看不见的字」。
+
+---
+
+## 14. v1.3（2026-11-28 第四轮）
+
+| # | 问题 | 修复 |
+|---|---|---|
+| 1 | 导出备份提示「导出失败」 | 根因：iPhone 上 `await 生成数据 → a.click()` 已经脱离「用户手势」上下文，Safari/WebKit 会拒绝下载（且 `a[download]` 在 standalone PWA 里不可靠）。改为**进入设置页就预生成备份**（按 `dataVersion` 缓存），点击时**同步**触发：① `navigator.share({ files })` 系统分享（可「存储到文件」/AirDrop 到电脑）→ ② 回退 `a[download]` → ③ 错误提示带上具体 `name/message`；数据变动导致缓存过期时提示「备份正在生成，请稍后再点一次」而不是失败 |
+| 2 | 已完成的用药沉到列表底部 | `renderSlotList` 渲染时排序：未完成优先，各自按时间升序；撤销打卡后会回到原时间位置 |
+| 3 | 横屏想锁竖屏 | 调研结论（StackOverflow 实测）：**iOS Safari 故意不支持方向锁定** —— `manifest.orientation` 只对 Android/Chrome 生效，`screen.orientation.lock()` 依赖 Fullscreen API 而 Safari 没有（iOS 16.4 只补了 `ScreenOrientation.type/angle/onchange`，没补 `lock()`）。社区只有两个现成做法：横屏弹遮罩、或 **CSS 把页面整体旋转 90°**。采用后者（`v1.4` 落地）：`@media (orientation: landscape) and (max-height: 620px)` 下 `body { position: fixed; left: 100%; width: 100vh; height: 100vw; transform: rotate(90deg); transform-origin: left top }`，同时把 `--safe-top` 映射到 `env(safe-area-inset-left)`（旋转后刘海在顶部），`.app` 高度改为 `100%`（不再用 dvh），`.sheet` 用 `88%` 限高 |
+
+测试：新增 `tests/export.test.mjs`（18 项）覆盖 无 share→下载 / 有 share→调起分享并校验文件内容 / share 被拒→回退下载 / 缓存未就绪→只提示不报错；`ui-smoke` 增加排序与横屏提示断言。
+
+---
+
+## 15. v1.4（2026-11-28 第五轮）
+
+- **横屏锁定改用 CSS 旋转**（原提示条方案删除）：手机横过来时页面整体旋转 90°，排版仍按竖屏，视觉上"屏幕没变"。在 440 和 390 两档横屏视口验证：布局尺寸保持竖屏比例、旋转后铺满视口、底部 Tab 与弹层均正常
+- **排序与导出改动此前未推送**，导致线上仍是旧版（用户实测"排序没变化"就是没发版）。本轮一并发布
+- 测试：`ui-smoke` 增至 **122 项**（新增横屏旋转/铺满/弹层 4 项 × 2 档）

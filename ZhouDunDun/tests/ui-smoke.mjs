@@ -186,20 +186,31 @@ async function runFlow(browser, baseURL, device) {
   ok('Tab 红点显示逾期数', await page.locator('.tab[data-view="today"] .tab-badge').evaluate((el) => !el.classList.contains('hide')));
   await page.screenshot({ path: join(SHOTS, `${device.label}-5-today.png`) });
 
-  // 4) 打卡
+  // 4) 打卡（顺带验证「完成的沉到列表末尾」）
   const firstSlotText = await page.locator('.slot').first().textContent();
+  const firstSlotKey = await page.locator('.slot').first().getAttribute('data-key');
   await page.locator('.slot').first().locator('.slot-check').click();
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(300);
   ok('打卡后卡片进入已完成态', await page.locator('.slot.is-done').count() >= 1);
+  const lastSlotKey = await page.locator('.slot').last().getAttribute('data-key');
+  ok('打卡后该项沉到列表末尾', firstSlotKey === lastSlotKey, `首项 ${firstSlotKey} / 末项 ${lastSlotKey}`);
+  ok(
+    '未完成的仍在最上面',
+    await page.locator('.slot').first().evaluate((el) => !el.classList.contains('is-done'))
+  );
   ok('打卡出现 toast', await page.locator('.toast').count() >= 1, firstSlotText.slice(0, 20));
   await page.screenshot({ path: join(SHOTS, `${device.label}-6-checked.png`) });
 
-  // 取消打卡（幂等撤销）
+  // 取消打卡（幂等撤销）—— 撤销后应回到按时间排序的位置
   await page.locator('.slot.is-done').first().locator('.slot-check').click();
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(300);
   ok('再次点击取消打卡', await page.locator('.slot.is-done').count() === 0);
+  ok(
+    '撤销后回到按时间排序的首位',
+    (await page.locator('.slot').first().getAttribute('data-key')) === firstSlotKey
+  );
   await page.locator('.slot').first().locator('.slot-check').click();
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(250);
 
   // 5) 食水加减（步长/目标从界面实时读取，避免硬编码默认值）
   const feedCardObjs = {
@@ -393,6 +404,63 @@ async function runFlow(browser, baseURL, device) {
     JSON.stringify(layout.tapify.filter((t) => t.h < 40))
   );
   ok('Tabbar 贴底', Math.abs(layout.tabbarBottom - layout.viewportH) <= 1);
+
+  // 横屏：整页旋转 90°，视觉上保持竖屏（iOS 无法真正锁定方向）
+  await page.setViewportSize({ width: device.height, height: device.width });
+  await page.waitForTimeout(300);
+  const rotated = await page.evaluate(() => {
+    const body = document.body;
+    const app = document.querySelector('.app');
+    const rect = app.getBoundingClientRect();
+    return {
+      transform: getComputedStyle(body).transform,
+      // 布局尺寸（未旋转）：应当是竖屏比例
+      layoutW: body.offsetWidth,
+      layoutH: body.offsetHeight,
+      // 变换后的视觉尺寸：应当铺满横屏视口
+      visualW: Math.round(rect.width),
+      visualH: Math.round(rect.height),
+      viewportW: window.innerWidth,
+      viewportH: window.innerHeight,
+    };
+  });
+  ok('横屏时 body 被旋转（matrix 非 none）', rotated.transform !== 'none', rotated.transform);
+  ok(
+    '横屏时布局仍按竖屏排版（高 > 宽）',
+    rotated.layoutH > rotated.layoutW,
+    `布局 ${rotated.layoutW}×${rotated.layoutH}`
+  );
+  ok(
+    '旋转后铺满横屏视口',
+    Math.abs(rotated.visualW - rotated.viewportW) <= 2 && Math.abs(rotated.visualH - rotated.viewportH) <= 2,
+    `视觉 ${rotated.visualW}×${rotated.visualH} / 视口 ${rotated.viewportW}×${rotated.viewportH}`
+  );
+  const tabbarVisible = await page.locator('.tabbar').isVisible();
+  ok('横屏时底部 Tab 仍可见', tabbarVisible);
+
+  // 横屏时弹层也要正常（sheet 跟着 body 一起旋转）
+  await page.locator('.slot').first().locator('.slot-more').click();
+  await page.waitForSelector('.sheet-layer.is-open');
+  await page.waitForTimeout(400);
+  const sheetBox = await page.locator('.sheet').boundingBox();
+  ok(
+    '横屏时弹层仍在可视区内',
+    !!sheetBox && sheetBox.width <= rotated.viewportW + 4 && sheetBox.height <= rotated.viewportH + 4,
+    sheetBox ? `${Math.round(sheetBox.width)}×${Math.round(sheetBox.height)}` : 'null'
+  );
+  ok('横屏时弹层内容可见', await page.locator('.sheet-body').isVisible());
+  await page.screenshot({ path: join(SHOTS, `${device.label}-landscape-sheet.png`) });
+  await page.click('.sheet-close');
+  await page.waitForTimeout(400);
+
+  await page.screenshot({ path: join(SHOTS, `${device.label}-landscape.png`) });
+
+  await page.setViewportSize({ width: device.width, height: device.height });
+  await page.waitForTimeout(300);
+  ok(
+    '切回竖屏后不再旋转',
+    (await page.evaluate(() => getComputedStyle(document.body).transform)) === 'none'
+  );
 
   // 9) 离线（Service Worker）验证
   await page.waitForTimeout(600);

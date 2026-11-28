@@ -135,6 +135,16 @@ async function boot() {
     if (!document.hidden) handleResume();
   });
 
+  // 尝试锁定竖屏：装在主屏且浏览器支持时会生效，其余情况静默失败
+  // （manifest 里也有 "orientation": "portrait"；Safari 标签页无法强制锁定）
+  try {
+    if (screen.orientation && typeof screen.orientation.lock === 'function') {
+      screen.orientation.lock('portrait').catch(() => {});
+    }
+  } catch (e) {
+    /* 忽略 */
+  }
+
   // 注册 Service Worker（离线可用）
   if ('serviceWorker' in navigator) {
     const registerSw = () => {

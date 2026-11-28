@@ -1680,3 +1680,47 @@ select {
     color: #fff;
   }
 }
+
+/* ----------
+   横屏锁定：iOS Safari 不支持 manifest orientation / screen.orientation.lock()
+   （需要 Fullscreen API，Safari 没有），所以用 CSS 把页面整体旋转 90°：
+   手机横过来时界面看起来仍是竖屏，位置也保持不动。
+   仅在「高度明显小于宽度」时生效，避免 iPad 分屏等宽屏场景被误旋转。
+   ---------- */
+@media (orientation: landscape) and (max-height: 620px) {
+  /* 旋转 90° 后，设备的左侧安全区（刘海）对应页面顶部 */
+  :root {
+    --safe-top: env(safe-area-inset-left, 0px);
+    --safe-bottom: env(safe-area-inset-right, 0px);
+  }
+
+  html {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  body {
+    position: fixed;
+    top: 0;
+    left: 100%;
+    width: 100vh;
+    height: 100vw;
+    transform: rotate(90deg);
+    transform-origin: left top;
+    overflow: hidden;
+  }
+
+  /* 旋转后可用高度来自 body，而不是视口 */
+  .app {
+    height: 100%;
+  }
+
+  .main {
+    padding-bottom: 20px;
+  }
+
+  /* 弹层高度按旋转后的容器算，不用 dvh */
+  .sheet {
+    max-height: 88%;
+  }
+}

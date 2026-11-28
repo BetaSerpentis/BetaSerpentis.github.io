@@ -17,6 +17,7 @@ export const state = {
   settings: JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
   view: 'today',
   dateKey: dateKey(),
+  dataVersion: 0,
   editingMedId: null,
 };
 
@@ -27,7 +28,10 @@ export function subscribe(fn) {
   return () => listeners.delete(fn);
 }
 
+const DATA_REASONS = new Set(['load', 'slot', 'logs', 'meds', 'settings']);
+
 export function emit(reason = 'update') {
+  if (DATA_REASONS.has(reason)) state.dataVersion = (state.dataVersion || 0) + 1;
   for (const fn of Array.from(listeners)) {
     try {
       fn(reason);
