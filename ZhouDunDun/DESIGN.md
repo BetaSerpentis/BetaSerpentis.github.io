@@ -1,0 +1,301 @@
+# 墩墩健康（ZhouDunDun）— 设计稿
+
+> 猫咪「墩墩」的**喂药 / 喂食 / 喂水**记录与提醒 PWA
+> 目标设备：iPhone 16 Pro Max（440×956 CSS px）、iPhone 17e（约 390×844），并向下兼容 375 宽
+> 部署：`https://betaserpentis.github.io/ZhouDunDun/`（与仓库内其他子项目同级，纯静态，无构建）
+
+---
+
+## 1. 需求拆解
+
+### 1.1 用户原始描述
+
+1. 设置里能录入墩墩要吃哪些药：**名称、具体时间、间隔多久、每次喂多少量、药品图样**
+2. 日常打开像**日程表**：今天什么时间该喂什么
+3. 喂完可以**打钩**标记完成
+4. 食、水是**目标量进度条**，用 **＋/－** 按钮调整进度，**允许超过目标量**
+5. 目标是 iPhone 16 Pro Max / 17e 上的手感
+
+### 1.2 拆成可执行的需求点
+
+| 编号 | 需求 | 说明 |
+|---|---|---|
+| R1 | 药品档案 CRUD | 名称、剂量值+单位、备注、药品图样（拍照/相册上传）、启停 |
+| R2 | 服药计划 | 一个药可以有多个计划：**固定时刻**（每天 08:00、20:00）、**每隔 N 小时**（每隔 8 小时）、**每隔 N 天**（每 3 天一次）；带生效起始日、可暂停 |
+| R3 | 今日日程 | 把当天所有计划的"应服时点"展开成时间线，按时间升序，显示药名/剂量/图样 |
+| R4 | 打卡 | 点圆点＝已完成，写入一条记录（幂等，重复点＝撤销）；可补记漏掉的时点 |
+| R5 | 食/水进度 | 每日目标量（g / ml）、步长、`＋`/`－` 调整、可超额（进度条封顶但数值照实显示） |
+| R6 | 记录页 | 今日/历史的用药与食水流水，可删改 |
+| R7 | 提醒 | iOS PWA 的现实限制下提供可行方案（见 §5） |
+| R8 | 数据 | 本地持久化、导出/导入备份、无账号无网络也能用 |
+
+### 1.3 明确不做（第一版）
+
+- 多宠物切换（只服务墩墩，但数据结构预留 `petId` 字段为单宠物）
+- 云端同步 / 账号体系
+- 医疗剂量计算（按体重算药量）、药库百科
+- 服务器推送（本仓库是 GitHub Pages 纯静态）
+
+---
+
+## 2. 参考项目调研
+
+调研来源：GitHub 搜索（medication reminder / water tracker / pet tracker）。
+
+| 项目 | 星标/许可 | 可借鉴点 |
+|---|---|---|
+| [waseefakhtar/dose-android](https://github.com/waseefakhtar/dose-android) | 634★ MIT | 药物提醒的数据模型：**Medicine → Schedule（interval / fixed times）→ Reminder 实例**；"每次服药是一条可勾选实例"的思路与本项目 R3/R4 完全一致 |
+| [joemasilotti/daily-log](https://github.com/joemasilotti/daily-log) | 281★ MIT | 单一"今日"视图里把 **medication / food / water** 三类日志统一成一张日视图；与本项目"今日页"的信息架构相同 |
+| [FancyPixel/gulps](https://github.com/FancyPixel/gulps) | 1057★ | 饮水追踪的经典交互：环形/条形进度 + 大水杯快捷按钮 + **超额记录**（超过目标用另一层颜色/标记），本项目食水卡直接沿用 |
+| [112books/cuida](https://github.com/112books/cuida) | — | 纯 PWA 形态的照护提醒（含 push），可参考其**离线优先 + 提醒降级**的产品策略 |
+| 仓库内 `zhou-finance/` | 本项目 | 现成同栈模板：无构建 ES Module + IndexedDB + manifest/sw + safe-area 布局，直接作为脚手架基线 |
+
+**结论**：功能上"药物计划→今日实例→打卡"用 dose 的模型；视图上"今日页三块（用药时间线 + 食 + 水）"用 daily-log 的结构；食水交互抄 gulps；工程脚手架复用本仓库 `zhou-finance`。
+
+---
+
+## 3. 技术选型
+
+| 项 | 选择 | 理由 |
+|---|---|---|
+| 构建 | **无构建**，原生 ES Module | 与 coc/ddp/ptcg/zhou-finance 一致，GitHub Pages 直接跑，改完刷新即生效 |
+| 存储 | **IndexedDB**（`zhoudun` 库），药品图片存 Blob | 容量大、能存图片；localStorage 只放轻量设置 |
+| 图片 | `<input type="file" accept="image/*">` + canvas 压缩到 ≤512px、JPEG q0.8 | 避免把几 MB 照片塞进库；iPhone 可直接拍照 |
+| 样式 | 单文件 CSS + CSS 变量 | 与 zhou-finance 同构，可控尺寸细节 |
+| PWA | `manifest.json` + `sw.js`（cache-first app shell） | 可"添加到主屏幕"全屏运行 |
+| 状态 | 无框架，`store.js` 单一数据源 + 事件订阅 + 局部重渲染 | 体量小，避免引入依赖 |
+
+目录结构：
+
+```
+ZhouDunDun/
+├── index.html            # 单页：今日 / 记录 / 设置 三个 view
+├── manifest.json
+├── sw.js
+├── icons/                # icon-192/512 + apple-touch-icon
+├── css/style.css
+├── js/
+│   ├── app.js            # 启动、路由（tab 切换）、渲染编排
+│   ├── store.js          # 内存状态 + 变更广播
+│   ├── db.js             # IndexedDB 读写（meds / logs / settings）
+│   ├── schedule.js       # ★ 计划 → 今日时点展开（纯函数，重点测试对象）
+│   ├── image.js          # 图片压缩
+│   ├── ics.js            # 导出 .ics 日历提醒
+│   └── ui/
+│       ├── today.js      # 今日：用药时间线 + 食水卡
+│       ├── history.js    # 记录列表
+│       ├── settings.js   # 药品/目标/提醒/备份
+│       └── sheet.js      # 底部弹层（药品编辑、数量调整）
+└── docs/ 或本文件        # 设计与决策记录
+```
+
+---
+
+## 4. 数据模型
+
+```js
+// IndexedDB: db "zhoudun" v1
+// store: meds  { keyPath: 'id' }
+{
+  id: 'med_xxx',
+  name: '泼尼松龙',
+  doseValue: 0.5, doseUnit: '片',      // 显示为「0.5 片」
+  note: '饭后喂，混在罐头里',
+  photoBlob: Blob | null,              // 药品图样（压缩后）
+  color: '#F59E0B',                    // 时间线卡片强调色
+  active: true,
+  schedules: [
+    { id: 'sch_1', type: 'fixed',   times: ['08:00','20:00'], startDate: '2026-11-28', endDate: null },
+    { id: 'sch_2', type: 'intervalH', every: 8, anchor: '2026-11-28T08:00', startDate: '2026-11-28' },
+    { id: 'sch_3', type: 'intervalD', every: 3, time: '09:00', startDate: '2026-11-28' }
+  ],
+  createdAt, updatedAt
+}
+
+// store: logs  { keyPath: 'id' }
+// 用药打卡
+{ id: 'log_...', type: 'med', medId, scheduleId, date: '2026-11-28', slot: '08:00',
+  doseValue: 0.5, doseUnit: '片', doneAt: 1732..., source: 'check' }
+// 食/水
+{ id: 'log_...', type: 'feed' | 'water', date: '2026-11-28', delta: 10, unit: 'g' | 'ml', doneAt }
+
+// store: settings { keyPath: 'key' }
+feed  -> { goal: 60, unit: 'g',  step: 10 }
+water -> { goal: 200, unit: 'ml', step: 50 }
+prefs -> { reminderMode: 'inapp' | 'ics', theme: 'light' }
+```
+
+要点：
+- **打卡幂等**：唯一键 `type+medId+scheduleId+date+slot`，重复点击＝删除该 log（撤销）。
+- **食水不用逐条累加界面状态**：进度 = 当日同类 log 的 `delta` 求和，天然支持超额与撤销。
+- **剂量快照**：log 里存一份 `doseValue/doseUnit`，日后改药品档案不会篡改历史记录。
+
+---
+
+## 5. iOS 提醒的现实限制与方案（关键决策）
+
+事实（Safari / iOS 视 PWA 为主屏幕 Web App 时）：
+
+1. **Safari 不支持 Notification Triggers API** → 纯前端**无法**定时唤起本地通知（关闭应用后不会有任何系统提示）。
+2. **Web Push 自 iOS 16.4 起支持**，但要求：添加到主屏幕、用户授权，且**必须有服务器端用 VAPID 推送**；本仓库是 GitHub Pages 静态站点，无后端 → 不可用。
+3. iOS 上 PWA 切后台会被挂起，`setTimeout` / `setInterval` 的"定时提醒"不可靠。
+
+因此提供三档：
+| 方案 | 做法 | 可靠性 | 成本 |
+|---|---|---|---|
+| **A. 应用内提醒（必做）** | 打开即见今日时间线：已过时点未打卡 = 红色高亮 + 「待喂 N 项」徽标 + 逾期分钟数；主屏幕图标尚无角标能力，因此在页面顶部和 Dock 上做红点 | 只要打开就提醒 | 低 |
+| **B. .ics 日历导出（建议做）** | 设置页「导出提醒到日历」生成 `.ics`（含 `RRULE`，如每天 08:00 或 `FREQ=HOURLY;INTERVAL=8`），iPhone 用 Safari 下载 → 「添加到日历」→ 获得**系统级、锁屏、离线**提醒 | 高（原生闹钟级） | 中：需写 ics 生成 + 说明页面 |
+| **C. 静态推送（可选，后置）** | 引入第三方（ntfy.sh / Pushover）或 GitHub Actions cron 触发 | 取决于第三方 | 高：需保管订阅端点、维护定时任务，且用户要装第三方 App |
+
+> 若你要"锁屏必须响"，最省事的是 **B**；如果要"毫秒不差且免手动"，只能走 **C**。
+>
+> **v1 实现范围**：只做了 A（应用内提醒）+ 逾期高亮 + 顶部徽标，`.ics` 导出（B）尚未实现，等你确认后再加。
+
+**.ics 导出时的 UID 设计（避免重复提醒）**：iOS 日历导入 `.ics` 时按 `UID` 去重：
+
+- UID 稳定（如 `zhoudun-<medId>-<scheduleId>@zhoudun`）→ 重新导入 = **覆盖更新**同一事件
+- UID 每次变化 → 旧事件留在日历里，新旧**叠加**，出现双份提醒
+
+所以实现时约定：UID 由「药品 id + 计划 id」派生（不含时间），改时间只改同一 UID 的 `DTSTART/RRULE`；删除的计划额外输出一条 `STATUS:CANCELLED` 的同 UID 记录，导入后旧提醒会被清掉。同时提供 `X-WR-CALNAME:墩墩健康` 便于在日历 App 里单独管理。
+
+**其他已确认的坑**：Safari「添加到主屏幕」只在分享菜单里（不能程序触发）；`apple-mobile-web-app-capable=yes` 才全屏；离线需先联网打开一次完成 sw 预缓存。
+
+---
+
+## 6. 页面与交互
+
+### 6.1 底部 Tab（3 个）
+
+`今日` · `记录` · `设置` —— 固定底部，高度 56 + `env(safe-area-inset-bottom)`，图标 + 中文标签，命中区 ≥44px。
+
+### 6.2 今日页（主屏）
+
+```
+┌──────────────────────────────┐
+│ 🐱 墩墩健康        11月28日 周五│  ← 顶栏（safe-area 内）
+│ 待喂 2 项 · 下次 20:00 泼尼松龙 │  ← 状态条（有逾期→红）
+├──────────────────────────────┤
+│ 今日用药                      │
+│ ┌──────────────────────────┐ │
+│ │ ○ 08:00 [图] 泼尼松龙 0.5片│ │  ← 未打卡：空心圈
+│ │   ✓ 08:00 [图] 甲硝唑 1/4片│ │  ← 已打卡：实心勾 + 卡片降透明度
+│ │ ● 14:00 [图] 益生菌 1 袋    │ │  ← 逾期未打卡：红圈 + 抖动提示
+│ │ ○ 20:00 [图] 泼尼松龙 0.5片│ │
+│ └──────────────────────────┘ │
+│ 今日饮食                      │
+│ ┌──────────────────────────┐ │
+│ │ 猫粮   ▓▓▓▓▓▓░░░░ 45/60 g │ │
+│ │        [－10]   [＋10]     │ │
+│ ├──────────────────────────┤ │
+│ │ 饮水   ▓▓▓▓▓▓▓▓▓▓ 230/200 ml││  ← 超额：条满 + 「+30」角标
+│ │        [－50]   [＋50]     │ │
+│ └──────────────────────────┘ │
+└──────────────────────────────┘
+```
+
+交互细节：
+- 时间线卡片**点右侧圆圈**即打卡；长按/右滑出「改为部分剂量」「补记时间」。
+- 食水 `＋/－` 支持**长按连续加减**（`pointerdown` + 100ms 节流，400ms 后加速）；单击＝一次 step。
+- 超额：进度条满、颜色换成绿色描边，右侧显示 `230 / 200 ml` 与 `+30` 徽标。
+- 当天结束（凌晨）后「今日」自动切到新的一天，逾期项归入历史（历史里标红「漏喂」）。
+- 顶部支持左右滑动切「昨天 / 今天 / 明天」，明日视图只读预览（预告排班）。
+
+### 6.3 记录页
+
+- 分段控件：`用药` / `饮食` / `全部`
+- 按日期分组，显示时间、项目、数量、状态（完成/漏喂/手动补记）
+- 每条可左滑删除（撤销式 toast「已删除 · 撤销」）
+
+### 6.4 设置页
+
+- **药品管理**：列表（图样缩略 + 名称 + 剂量 + 计划摘要 + 启用开关）→ 编辑弹层
+  - 编辑弹层字段：图样（拍照/相册，可删）、名称、剂量值 + 单位（片/粒/ml/袋/滴 下拉 + 自定义）、备注
+  - 计划区：`每天固定时刻`（可加多个时间 chip，用 `<input type="time">`）/ `每隔 N 小时`（数字 + 首次时间锚点）/ `每隔 N 天`（数字 + 时间）；每个计划可单独暂停、删除
+- **饮食目标**：猫粮目标 g + 步长；饮水目标 ml + 步长；单位可改
+- **提醒**：应用内提醒开关、逾期阈值（默认 0 分钟）、导出 .ics 按钮 + 图文说明
+- **数据**：导出 JSON 备份 / 导入（校验 schema 后再合并）/ 清空当日 / 危险操作二次确认
+
+### 6.5 视觉基调
+
+- 暖猫系：主色 `#F97316`（橙）/ 辅助 `#FDE68A`（奶油黄）/ 背景 `#FFFBF5` / 文字 `#3A2E2A`
+- 圆角 16–20px，卡片轻阴影，字号 15–17px（正文不带 zoom，输入框 ≥16px 防 iOS 自动放大）
+- 已完成态降透明度而非变灰，减少视觉噪音
+
+---
+
+## 7. iOS 适配清单（16 Pro Max / 17e）
+
+| 项 | 做法 |
+|---|---|
+| 视口 | `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">` |
+| 安全区 | 顶栏 `padding-top: env(safe-area-inset-top)`；底部 Tab `padding-bottom: env(safe-area-inset-bottom)` |
+| 高度 | `100dvh`（回退 `100vh`），避免 iPhone 地址栏收起导致跳动 |
+| 命中区 | 所有可点元素 ≥44×44；圆圈勾选热区 48px |
+| 点击反馈 | `-webkit-tap-highlight-color: transparent`；`:active { transform: scale(.97) }` |
+| 滚动 | `overscroll-behavior: contain`；列表 `-webkit-overflow-scrolling: touch` |
+| 键盘 | 输入框 `font-size: 16px`；弹层用 `position: fixed` + `padding-bottom: env(safe-area-inset-bottom)`，避免键盘遮挡 |
+| 宽度适配 | 内容 `max-width: 560px` 居中；440 与 390 两档验证（375 / 393 / 430 / 440 各拍一张） |
+| 状态栏 | `apple-mobile-web-app-status-bar-style: black-translucent` + 背景取主题色 |
+| 全屏 | `apple-mobile-web-app-capable: yes`、`display: standalone`、`orientation: portrait` |
+
+---
+
+## 8. 里程碑
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| **M1 骨架** | 目录/manifest/sw/图标/CSS 变量/三 Tab 壳/safe-area | 手机上打开可见、可装到主屏幕、离线可开 |
+| **M2 数据层** | db.js（meds/logs/settings）、store.js、`schedule.js` 今日时点展开 | 控制台造数后今日页正确列出时点（含三种计划类型） |
+| **M3 今日页** | 用药时间线 + 打钩/撤销 + 逾期高亮；食水进度卡 + 加减 + 超额 | 全流程可点通 |
+| **M4 设置** | 药品 CRUD + 图样上传压缩 + 目标/步长 + 数据导出导入 | 新建药品后立即出现在今日时间线 |
+| **M5 记录页** | 分组列表 + 删除/撤销 + 漏喂标记 | 与今日页数据一致 |
+| **M6 提醒** | 应用内徽标/逾期提醒 + `.ics` 导出与导入说明 | 导出文件可在 iPhone 日历成功订阅，提醒按时触发 |
+| **M7 验收** | 440×956 / 390×844 视口截图检查、离线、字体不缩放、无横向滚动 | 真机手感通过 |
+
+---
+
+## 9. 已确认的产品决策（2026-11-28）
+
+1. **提醒**：先做应用内；`.ics` 等确认后另做一轮（本轮不做）
+2. **食水**：不分餐，一天一个总目标 + 加减
+3. **剂量单位**：下拉选单位（片/粒/ml/**g**/袋/滴/勺/包/次），数字手填
+4. **药品图样**：拍照/相册 → 压缩后存本地，不上传
+
+---
+
+## 10. 实现状态（v1，2026-11-28）
+
+已交付：
+
+- `index.html` / `css/style.css` / `manifest.json` / `sw.js` / `icons/*`
+  - 图标用**墩墩本人的照片**（`icons/icon-source.jpg`）裁切成 512/192/180，maskable 版本是「内容 80% + 自身模糊背景」
+  - 重新生成：`sh tools/make-icons.sh`（依赖 ffmpeg），裁剪框在脚本里的 `CROP`
+- `js/db.js`（IndexedDB：meds / logs / settings）、`js/store.js`（状态与操作）、`js/schedule.js`（日程展开纯函数）
+- `js/ui/today.js`（今日时间线与打卡、食水卡）、`js/ui/history.js`（记录）、`js/ui/settings.js`（药品 CRUD / 目标 / 提醒 / 备份）、`js/ui/sheet.js`（弹层 / 确认框 / Toast）
+
+与设计稿的实现差异（有意为之）：
+
+| 项 | 设计 | 实现 |
+|---|---|---|
+| 添加计划的类型选择 | 弹层选择 | 改为**编辑器内联展开**（弹层会关掉编辑器，导致草稿丢失） |
+| 食水连加 | 每条点击写一条记录 | **2.5 秒内的连续加减合并为一条**，抵消为 0 时自动删除，避免记录页刷屏 |
+| Toast | 可多条 | 只保留 1 条，新提示顶掉旧的，避免遮挡按钮 |
+| 时间 chip 编辑 | 隐藏临时 input | chip 内嵌**透明原生 `<input type="time">`**，iOS 滚轮直接可用 |
+| 打卡撤销 | 再点一次 | 再点一次（幂等 key），另有「取消这次打卡」二次确认 |
+
+验证命令：
+
+```bash
+cd ZhouDunDun
+node tests/schedule.test.mjs   # 日程展开单测 36 项
+node tests/ui-smoke.mjs        # 视口冒烟 78 项（440×956 / 390×844）
+node tools/make-icons.mjs      # 重新生成图标
+```
+
+已知限制：
+
+- 关闭应用后**不会有系统通知**（iOS 限制，见 §5），只有打开应用才有提醒
+- 数据只在当前设备本地（IndexedDB），换设备需手动导出/导入 JSON
+- 刷新/更新版本后，旧 sw 缓存由 `CACHE_NAME` 版本号控制；改代码时记得 bump `sw.js` 的 `zhoudun-vN`
+
+---

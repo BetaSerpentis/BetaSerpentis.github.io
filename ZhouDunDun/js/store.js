@@ -1,0 +1,398 @@
+// 墩墩健康 — 状态容器与数据操作
+
+import * as db from './db.js';
+import { dateKey, slotDate, uid } from './utils.js';
+
+export const DEFAULT_SETTINGS = {
+  feed: { goal: 60, unit: 'g', step: 10, name: '猫粮' },
+  water: { goal: 200, unit: 'ml', step: 50, name: '饮水' },
+  prefs: { inAppReminder: true, overdueHighlight: true },
+};
+
+export const state = {
+  ready: false,
+  meds: [],
+  logs: [],
+  logMap: new Map(),
+  settings: JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
+  view: 'today',
+  dateKey: dateKey(),
+  editingMedId: null,
+};
+
+const listeners = new Set();
+
+export function subscribe(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function emit(reason = 'update') {
+  for (const fn of Array.from(listeners)) {
+    try {
+      fn(reason);
+    } catch (e) {
+      console.error('渲染出错', e);
+    }
+  }
+}
+
+// ---------- 加载 ----------
+
+function attachPhotoUrl(med) {
+  if (med.photoBlob && !med.__url) {
+    try {
+      med.__url = URL.createObjectURL(med.photoBlob);
+    } catch (e) {
+      med.__url = null;
+    }
+  }
+  return med;
+}
+
+function releasePhotoUrl(med) {
+  if (med && med.__url) {
+    try {
+      URL.revokeObjectURL(med.__url);
+    } catch (e) {
+      /* ignore */
+    }
+    med.__url = null;
+  }
+}
+
+export async function load() {
+  const [meds, logs, settingsRaw] = await Promise.all([
+    db.getAllMeds(),
+    db.getAllLogs(),
+    db.getAllSettings(),
+  ]);
+
+  state.meds = (meds || [])
+    .map((m) => attachPhotoUrl(m))
+    .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+
+  state.logs = (logs || []).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  state.logMap = new Map(state.logs.map((l) => [l.id, l]));
+
+  const settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+  for (const key of Object.keys(DEFAULT_SETTINGS)) {
+    if (settingsRaw && settingsRaw[key]) {
+      settings[key] = Object.assign({}, DEFAULT_SETTINGS[key], settingsRaw[key]);
+    }
+  }
+  state.settings = settings;
+  state.ready = true;
+  emit('load');
+}
+
+// ---------- 查询 ----------
+
+export function medById(id) {
+  return state.meds.find((m) => m.id === id) || null;
+}
+
+export function logsOnDate(key) {
+  return state.logs.filter((l) => l.date === key);
+}
+
+export function logIdSetOnDate(key) {
+  return new Set(logsOnDate(key).map((l) => l.id));
+}
+
+/** 当日某类摄入总量（feed / water） */
+export function intakeTotal(key, type) {
+  return logsOnDate(key)
+    .filter((l) => l.type === type)
+    .reduce((sum, l) => sum + (Number(l.delta) || 0), 0);
+}
+
+/** 所有有记录的日期（降序） */
+export function loggedDates() {
+  const set = new Set(state.logs.map((l) => l.date));
+  set.add(state.dateKey);
+  return Array.from(set).sort((a, b) => b.localeCompare(a));
+}
+
+// ---------- 用药打卡 ----------
+
+export function isSlotDone(slot) {
+  return state.logMap.has(slot.key);
+}
+
+export async function toggleSlot(slot, extra = {}) {
+  const existing = state.logMap.get(slot.key);
+  if (existing) {
+    state.logMap.delete(slot.key);
+    state.logs = state.logs.filter((l) => l.id !== slot.key);
+    emit('logs');
+    await db.deleteLog(slot.key);
+    return { done: false };
+  }
+
+  const log = {
+    id: slot.key,
+    type: 'med',
+    medId: slot.medId,
+    scheduleId: slot.scheduleId,
+    medName: slot.medName,
+    date: slot.date,
+    slot: slot.time,
+    doseValue: slot.doseValue != null ? slot.doseValue : null,
+    doseUnit: slot.doseUnit || '',
+    doneAt: Date.now(),
+    ...extra,
+  };
+  state.logMap.set(log.id, log);
+  state.logs.unshift(log);
+  emit('logs');
+  await db.putLog(log);
+  return { done: true, log };
+}
+
+/** 补记到任意时刻（同一个 slot 只允许一条） */
+export async function checkSlotAt(slot, hhmm) {
+  const time = hhmm && /^\d{1,2}:\d{2}$/.test(hhmm) ? hhmm : slot.time;
+  return toggleSlot({ ...slot, time }, { actualTime: time });
+}
+
+// ---------- 食水摄入 ----------
+
+/** 增加一条食水记录（delta 可正可负，负数为撤销多喂）
+ *  连续快速加减（2.5 秒内）会合并到同一条记录，避免记录页被刷屏
+ */
+export async function addIntake(type, delta, key = state.dateKey) {
+  const d = Number(delta);
+  if (!isFinite(d) || d === 0) return null;
+  const unit = type === 'feed' ? state.settings.feed.unit : state.settings.water.unit;
+
+  const recent = state.logs.find(
+    (l) => l.type === type && l.date === key && Date.now() - (l.doneAt || 0) < 2500
+  );
+  if (recent) {
+    const next = (Number(recent.delta) || 0) + d;
+    recent.doneAt = Date.now();
+    recent.unit = unit;
+    if (next === 0) {
+      // 加减抵消：直接删掉这条记录
+      state.logMap.delete(recent.id);
+      state.logs = state.logs.filter((l) => l.id !== recent.id);
+      emit('logs');
+      await db.deleteLog(recent.id);
+      return null;
+    }
+    recent.delta = next;
+    emit('logs');
+    await db.putLog(recent);
+    return recent;
+  }
+
+  const log = {
+    id: uid(type === 'feed' ? 'f' : 'w'),
+    type,
+    date: key,
+    delta: d,
+    unit,
+    doneAt: Date.now(),
+  };
+  state.logMap.set(log.id, log);
+  state.logs.unshift(log);
+  emit('logs');
+  await db.putLog(log);
+  return log;
+}
+
+/** 把当日某类摄入的总量设为 target（内部生成一条修正记录） */
+export async function setIntakeTotal(type, target, key = state.dateKey) {
+  const current = intakeTotal(key, type);
+  const diff = Number(target) - current;
+  if (!isFinite(diff) || diff === 0) return null;
+  return addIntake(type, diff, key);
+}
+
+/** 撤销上一次同类记录 */
+export async function undoLastIntake(type, key = state.dateKey) {
+  const logs = logsOnDate(key).filter((l) => l.type === type);
+  if (!logs.length) return null;
+  const last = logs.reduce((a, b) => ((a.doneAt || 0) > (b.doneAt || 0) ? a : b));
+  await removeLog(last.id);
+  return last;
+}
+
+// ---------- 日志删除（通用，含撤销） ----------
+
+let lastDeleted = null;
+
+export async function removeLog(id) {
+  const log = state.logMap.get(id);
+  if (!log) return null;
+  state.logMap.delete(id);
+  state.logs = state.logs.filter((l) => l.id !== id);
+  emit('logs');
+  await db.deleteLog(id);
+  lastDeleted = log;
+  return log;
+}
+
+export async function restoreLastDeleted() {
+  if (!lastDeleted) return false;
+  const log = lastDeleted;
+  lastDeleted = null;
+  state.logMap.set(log.id, log);
+  state.logs.unshift(log);
+  state.logs.sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  emit('logs');
+  await db.putLog(log);
+  return true;
+}
+
+export function hasDeletable() {
+  return !!lastDeleted;
+}
+
+export async function clearDay(key) {
+  const rows = logsOnDate(key);
+  for (const log of rows) {
+    state.logMap.delete(log.id);
+    await db.deleteLog(log.id);
+  }
+  state.logs = state.logs.filter((l) => l.date !== key);
+  emit('logs');
+  return rows.length;
+}
+
+// ---------- 药品 ----------
+
+export async function saveMed(med) {
+  const now = new Date().toISOString();
+  const existing = medById(med.id);
+  const record = {
+    ...med,
+    createdAt: existing ? existing.createdAt : med.createdAt || now,
+    updatedAt: now,
+  };
+  delete record.__url;
+  if (existing) releasePhotoUrl(existing);
+  record.__url = null;
+  if (record.photoBlob) attachPhotoUrl(record);
+
+  const idx = state.meds.findIndex((m) => m.id === record.id);
+  if (idx >= 0) state.meds[idx] = record;
+  else state.meds.push(record);
+
+  emit('meds');
+  await db.putMed(stripInternal(record));
+  return record;
+}
+
+export async function removeMed(id) {
+  const existing = medById(id);
+  if (existing) releasePhotoUrl(existing);
+  state.meds = state.meds.filter((m) => m.id !== id);
+  emit('meds');
+  await db.deleteMed(id);
+}
+
+function stripInternal(med) {
+  const copy = {};
+  for (const k of Object.keys(med)) {
+    if (k.startsWith('__')) continue;
+    copy[k] = med[k];
+  }
+  return copy;
+}
+
+// ---------- 设置 ----------
+
+export async function saveSettings(patch) {
+  state.settings = {
+    ...state.settings,
+    ...patch,
+    feed: { ...state.settings.feed, ...(patch.feed || {}) },
+    water: { ...state.settings.water, ...(patch.water || {}) },
+    prefs: { ...state.settings.prefs, ...(patch.prefs || {}) },
+  };
+  emit('settings');
+  await Promise.all(
+    ['feed', 'water', 'prefs'].map((k) => db.setSetting(k, state.settings[k]))
+  );
+  return state.settings;
+}
+
+// ---------- 备份 ----------
+
+export async function exportBackup() {
+  const meds = [];
+  for (const m of state.meds) {
+    const record = stripInternal(m);
+    if (m.photoBlob) {
+      record.photoDataUrl = await blobToDataUrl(m.photoBlob);
+    }
+    delete record.photoBlob;
+    meds.push(record);
+  }
+  return {
+    app: 'zhoudun',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    meds,
+    logs: state.logs.filter((l) => !l.__internal),
+    settings: state.settings,
+  };
+}
+
+export async function importBackup(data) {
+  if (!data || data.app !== 'zhoudun' || !Array.isArray(data.meds)) {
+    throw new Error('不是有效的墩墩健康备份文件');
+  }
+  for (const med of data.meds) {
+    const record = { ...med };
+    if (record.photoDataUrl) {
+      record.photoBlob = await dataUrlToBlob(record.photoDataUrl);
+      delete record.photoDataUrl;
+    }
+    record.__url = null;
+    if (record.photoBlob) attachPhotoUrl(record);
+    const idx = state.meds.findIndex((m) => m.id === record.id);
+    if (idx >= 0) state.meds[idx] = record;
+    else state.meds.push(record);
+    await db.putMed(stripInternal(record));
+  }
+  for (const log of data.logs || []) {
+    if (!log || !log.id) continue;
+    if (!state.logMap.has(log.id)) {
+      state.logMap.set(log.id, log);
+      state.logs.push(log);
+    }
+    await db.putLog(log);
+  }
+  state.logs.sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  if (data.settings) await saveSettings(data.settings);
+  emit('load');
+  return { meds: (data.meds || []).length, logs: (data.logs || []).length };
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+function dataUrlToBlob(dataUrl) {
+  const [head, body] = String(dataUrl).split(',');
+  const mime = (head.match(/data:([^;]+)/) || [])[1] || 'image/jpeg';
+  const bin = atob(body || '');
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: mime });
+}
+
+/** 供 UI 使用的「现在」时间（可被测试替换） */
+export function now() {
+  return new Date();
+}
+
+export { slotDate };

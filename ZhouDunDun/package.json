@@ -1,0 +1,11 @@
+{
+  "name": "zhoudun-health",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "墩墩健康 — 猫咪喂药/喂食/喂水记录与提醒 PWA",
+  "scripts": {
+    "icons": "sh tools/make-icons.sh",
+    "test": "node tests/schedule.test.mjs"
+  }
+}
