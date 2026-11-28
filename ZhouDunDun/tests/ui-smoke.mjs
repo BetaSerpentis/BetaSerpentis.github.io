@@ -94,7 +94,11 @@ async function runFlow(browser, baseURL, device) {
   ok('顶部栏已移除', await page.locator('.topbar').count() === 0);
   ok('空状态提示存在', await page.locator('.slot-list .empty').count() === 1);
   ok('食水卡渲染两张', await page.locator('.intake-card').count() === 2);
-  ok('排便卡存在', await page.locator('.poop-card').count() === 1);
+  ok('排泄卡存在（排便 + 排尿两行）', await page.locator('.excrete-card .excrete-row').count() === 2);
+  ok('排泄卡含排便行与排尿行', await page.evaluate(() => {
+    const kinds = [...document.querySelectorAll('.excrete-row')].map((el) => el.dataset.kind);
+    return kinds.includes('poop') && kinds.includes('pee');
+  }));
   ok('四种 Tab 都在（今日/总结/记录/设置）', await page.locator('.tab').count() === 4);
   ok('今日饮食在今日用药之前', await page.evaluate(() => {
     const diet = [...document.querySelectorAll('.section-title')].findIndex((el) => el.textContent.includes('饮食'));
@@ -296,16 +300,29 @@ async function runFlow(browser, baseURL, device) {
   await page.fill('#poop-note', '有点黏');
   await page.click('[data-act="save"]');
   await page.waitForTimeout(400);
-  ok('排便次数变成 1', (await page.locator('.poop-card').getAttribute('data-count')) === '1');
+  ok('排便次数变成 1', (await page.locator('.excrete-row[data-kind="poop"]').getAttribute('data-count')) === '1');
   ok('出现一条排便 chip（偏软）', (await page.locator('.poop-chip').textContent()).includes('偏软'));
-  ok('头部汇总显示状况', (await page.locator('.poop-card .intake-value').textContent()).includes('偏软'));
+  ok('头部汇总显示状况', (await page.locator('.excrete-row[data-kind="poop"] .excrete-detail').textContent()).includes('偏软'));
 
   // 再记一次（成形）
   await page.locator('[data-act="add-poop"]').click();
   await page.waitForSelector('.poop-cond-grid');
   await page.click('[data-act="save"]');
   await page.waitForTimeout(400);
-  ok('排便次数变成 2', (await page.locator('.poop-card').getAttribute('data-count')) === '2');
+  ok('排便次数变成 2', (await page.locator('.excrete-row[data-kind="poop"]').getAttribute('data-count')) === '2');
+
+  // 排尿：一键记录两次，再撤销一次
+  await page.locator('[data-act="add-pee"]').click();
+  await page.waitForTimeout(300);
+  ok('排尿次数变成 1', (await page.locator('.excrete-row[data-kind="pee"]').getAttribute('data-count')) === '1');
+  await page.locator('[data-act="add-pee"]').click();
+  await page.waitForTimeout(300);
+  ok('排尿次数变成 2', (await page.locator('.excrete-row[data-kind="pee"]').getAttribute('data-count')) === '2');
+  ok('排尿行有 2 个时间 chip', await page.locator('.excrete-row[data-kind="pee"] .poop-chip').count() === 2);
+  ok('排尿行显示最近时间', (await page.locator('.excrete-row[data-kind="pee"] .excrete-detail').textContent()).includes('最近'));
+  await page.locator('.toast .toast-action').click();
+  await page.waitForTimeout(400);
+  ok('撤销后排尿次数回到 1', (await page.locator('.excrete-row[data-kind="pee"]').getAttribute('data-count')) === '1');
   await page.screenshot({ path: join(SHOTS, `${device.label}-5b-poop.png`) });
 
   // 6) 记录页
@@ -314,6 +331,7 @@ async function runFlow(browser, baseURL, device) {
   const recordCount = await page.locator('.record').count();
   ok('记录页有流水', recordCount >= 3, `实际 ${recordCount}`);
   ok('记录页有排便记录', await page.locator('.record.is-poop').count() === 2);
+  ok('记录页有排尿记录', await page.locator('.record.is-pee').count() === 1);
   ok('连续加减合并成 1 条罐头记录', await page.locator('.record.is-feed').count() === 1,
     `实际 ${await page.locator('.record.is-feed').count()} 条`);
   ok('合并后罐头记录量等于当前进度',
@@ -358,10 +376,22 @@ async function runFlow(browser, baseURL, device) {
   ok('总结含饮水', cardText.includes('饮水'));
   ok('总结含排便次数', cardText.includes('排便'));
   ok('总结含用药清单', cardText.includes('泼尼松龙'));
+  ok('总结含排尿次数', cardText.includes('排尿'));
+  ok(
+    '总结里排尿次数与今日一致',
+    await todayCard.evaluate((el) => {
+      const stats = [...el.querySelectorAll('.summary-stat')];
+      const pee = stats.find((s) => s.textContent.includes('排尿'));
+      return !!pee && pee.textContent.includes('1');
+    })
+  );
   ok(
     '总结里的排便次数与今日一致',
-    await todayCard.evaluate((el) => el.querySelectorAll('.summary-stat')[2].textContent.includes('2')),
-    await todayCard.evaluate((el) => el.querySelectorAll('.summary-stat')[2].textContent.trim())
+    await todayCard.evaluate((el) => {
+      const stats = [...el.querySelectorAll('.summary-stat')];
+      const poop = stats.find((s) => s.textContent.includes('排便'));
+      return !!poop && poop.textContent.includes('2');
+    })
   );
   ok('总结卡可点击跳回那天', await page.locator('.summary-card').first().getAttribute('data-date') !== null);
   await page.screenshot({ path: join(SHOTS, `${device.label}-6b-summary.png`) });

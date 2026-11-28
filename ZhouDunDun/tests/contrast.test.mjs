@@ -160,8 +160,10 @@ try {
     await checkContrast(page, '.intake-card .intake-value b', '食水数值');
     await checkContrast(page, '.step-btn.plus', '加号按钮');
     await checkContrast(page, '.step-btn.minus', '减号按钮');
-    await checkContrast(page, '.poop-card .intake-name', '排便卡标题');
-    await checkContrast(page, '.poop-add', '记一次排便按钮');
+    await checkContrast(page, '.excrete-row[data-kind="poop"] .excrete-name', '排便行标题');
+    await checkContrast(page, '.excrete-row[data-kind="poop"] .excrete-add', '记一次排便按钮');
+    await checkContrast(page, '.excrete-row[data-kind="pee"] .excrete-name', '排尿行标题');
+    await checkContrast(page, '.excrete-row[data-kind="pee"] .excrete-add', '记一次排尿按钮');
 
     // 记一次排便，检查状况 chip
     await page.locator('[data-act="add-poop"]').click();
@@ -172,6 +174,11 @@ try {
     await page.click('[data-act="save"]');
     await page.waitForTimeout(400);
     await checkContrast(page, '.poop-chip.tone-bad', '排便 chip（稀）');
+
+    // 排尿 chip
+    await page.locator('[data-act="add-pee"]').click();
+    await page.waitForTimeout(400);
+    await checkContrast(page, '.poop-chip.tone-pee', '排尿 chip');
     await page.screenshot({ path: join(SHOTS, `contrast-${scheme}-today.png`) });
 
     // --- 弹层底部按钮（取消是幽灵按钮） ---

@@ -188,6 +188,29 @@ export function poopLogsOnDate(key = state.dateKey) {
     .sort((a, b) => (a.doneAt || 0) - (b.doneAt || 0));
 }
 
+/** 某天的排尿记录（按时间升序） */
+export function peeLogsOnDate(key = state.dateKey) {
+  return logsOnDate(key)
+    .filter((l) => l.type === 'pee')
+    .sort((a, b) => (a.doneAt || 0) - (b.doneAt || 0));
+}
+
+/** 记一次排尿 */
+export async function addPee({ note = '', at = Date.now() } = {}, key = state.dateKey) {
+  const log = {
+    id: uid('u'),
+    type: 'pee',
+    date: key,
+    note: String(note || '').slice(0, 120),
+    doneAt: Number(at) || Date.now(),
+  };
+  state.logMap.set(log.id, log);
+  state.logs.unshift(log);
+  emit('logs');
+  await db.putLog(log);
+  return log;
+}
+
 /** 记一次排便 */
 export async function addPoop({ condition = 'normal', note = '', at = Date.now() } = {}, key = state.dateKey) {
   const log = {
@@ -257,6 +280,15 @@ export async function setIntakeTotal(type, target, key = state.dateKey) {
   const diff = Number(target) - current;
   if (!isFinite(diff) || diff === 0) return null;
   return addIntake(type, diff, key);
+}
+
+/** 撤销最近一条排尿记录 */
+export async function undoLastPee(key = state.dateKey) {
+  const list = peeLogsOnDate(key);
+  if (!list.length) return null;
+  const last = list[list.length - 1];
+  await removeLog(last.id);
+  return last;
 }
 
 /** 撤销上一次同类记录 */
@@ -390,7 +422,7 @@ export async function exportBackup() {
   };
 }
 
-const LOG_TYPES = new Set(['med', 'feed', 'water', 'poop']);
+const LOG_TYPES = new Set(['med', 'feed', 'water', 'poop', 'pee']);
 
 /** 备份文件里的记录做最小校验，避免脏数据进库 */
 function sanitizeLog(log) {
@@ -404,6 +436,8 @@ function sanitizeLog(log) {
     clean.doseUnit = clean.doseUnit || '';
   } else if (clean.type === 'poop') {
     clean.condition = POOP_CONDITIONS.some((c) => c.id === clean.condition) ? clean.condition : 'normal';
+    clean.note = String(clean.note || '').slice(0, 120);
+  } else if (clean.type === 'pee') {
     clean.note = String(clean.note || '').slice(0, 120);
   } else {
     clean.delta = Number(clean.delta) || 0;

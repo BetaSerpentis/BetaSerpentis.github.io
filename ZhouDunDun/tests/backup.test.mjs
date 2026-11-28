@@ -177,7 +177,12 @@ try {
   await page.fill('#poop-note', '稀，有点软');
   await page.click('[data-act="save"]');
   await page.waitForTimeout(400);
-  eq('排便记录 1 条', await page.locator('.poop-chip').count(), 1);
+  eq('排便记录 1 条', await page.locator('.excrete-row[data-kind="poop"] .poop-chip').count(), 1);
+
+  // 排尿记录（一键记一次）
+  await page.locator('[data-act="add-pee"]').click();
+  await page.waitForTimeout(300);
+  eq('排尿记录 1 条', await page.locator('.excrete-row[data-kind="pee"] .poop-chip').count(), 1);
 
   await page.screenshot({ path: join(SHOTS, 'backup-2-today.png') });
 
@@ -219,7 +224,8 @@ try {
   eq('食水设置 water.goal', backup.settings.water.goal, 260);
   eq('食水设置 water.step', backup.settings.water.step, 60);
 
-  eq('导出记录条数（1 打卡 + 2 食水 + 1 排便）', backup.logs.length, 4);
+  eq('导出记录条数（1 打卡 + 2 食水 + 1 排便 + 1 排尿）', backup.logs.length, 5);
+  ok('导出含排尿记录', backup.logs.some((l) => l.type === 'pee' && /^\d{4}-\d{2}-\d{2}$/.test(l.date)));
   const poopLog = backup.logs.find((l) => l.type === 'poop');
   ok('导出含排便记录', !!poopLog);
   eq('排便状况正确', poopLog && poopLog.condition, 'loose');
@@ -268,7 +274,8 @@ try {
   // 记录恢复
   await page.click('[data-view="history"]');
   await page.waitForSelector('.view-history');
-  eq('导入后记录条数', await page.locator('.record').count(), 4);
+  eq('导入后记录条数', await page.locator('.record').count(), 5);
+  eq('导入后排尿记录恢复', await page.locator('.record.is-pee').count(), 1);
   eq('导入后排便记录恢复', await page.locator('.record.is-poop').count(), 1);
   ok(
     '导入后排便状况与备注恢复',

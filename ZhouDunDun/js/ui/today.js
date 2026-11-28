@@ -135,39 +135,74 @@ function renderIntake(type) {
     </div>`;
 }
 
-function renderPoop(key) {
-  const poops = store.poopLogsOnDate(key);
-  const count = poops.length;
-  const tones = {};
-  for (const p of poops) tones[p.condition] = (tones[p.condition] || 0) + 1;
-  const toneText = store.POOP_CONDITIONS.filter((c) => tones[c.id])
-    .map((c) => `${c.label} ${tones[c.id]}`)
-    .join(' · ');
-
-  const chips = poops
+function poopChips(poops) {
+  return poops
     .map((p) => {
       const d = new Date(p.doneAt || Date.now());
       const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
       const cond = store.POOP_CONDITIONS.find((c) => c.id === p.condition);
-      return `<button class="poop-chip tone-${cond ? cond.tone : 'ok'}" type="button" data-poop-id="${escapeHtml(p.id)}">
+      return `<button class="poop-chip tone-${cond ? cond.tone : 'ok'}" type="button" data-poop-id="${escapeHtml(
+        p.id
+      )}">
         <span class="poop-time">${hhmm}</span>
         <span class="poop-cond">${escapeHtml(cond ? cond.label : '未记录')}</span>
         <span class="poop-x" aria-hidden="true">✕</span>
       </button>`;
     })
     .join('');
+}
+
+function peeChips(pees) {
+  return pees
+    .map((p) => {
+      const d = new Date(p.doneAt || Date.now());
+      const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      return `<button class="poop-chip tone-pee" type="button" data-poop-id="${escapeHtml(p.id)}">
+        <span class="poop-time">${hhmm}</span>
+        <span class="poop-x" aria-hidden="true">✕</span>
+      </button>`;
+    })
+    .join('');
+}
+
+function renderPoop(key) {
+  const poops = store.poopLogsOnDate(key);
+  const pees = store.peeLogsOnDate(key);
+
+  const tones = {};
+  for (const p of poops) tones[p.condition] = (tones[p.condition] || 0) + 1;
+  const toneText = store.POOP_CONDITIONS.filter((c) => tones[c.id])
+    .map((c) => `${c.label} ${tones[c.id]}`)
+    .join(' · ');
+
+  const lastPee = pees.length ? pees[pees.length - 1] : null;
+  const lastPeeTime = lastPee
+    ? (() => {
+        const d = new Date(lastPee.doneAt || Date.now());
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      })()
+    : '';
 
   return `
-    <div class="poop-card" data-type="poop" data-count="${count}">
-      <div class="intake-head">
-        <span class="intake-name"><span class="ico">💩</span>排便</span>
-        <span class="intake-value"><b>${count}</b> 次${count && toneText ? ` · ${escapeHtml(toneText)}` : ''}</span>
+    <div class="excrete-card">
+      <div class="excrete-row" data-kind="poop" data-count="${poops.length}">
+        <div class="excrete-head">
+          <span class="excrete-name"><span class="ico">💩</span>排便</span>
+          <span class="excrete-count"><b>${poops.length}</b> 次</span>
+          ${toneText ? `<span class="excrete-detail">${escapeHtml(toneText)}</span>` : ''}
+          <button class="excrete-add" type="button" data-act="add-poop" aria-label="记一次排便">＋</button>
+        </div>
+        ${poops.length ? `<div class="poop-chips">${poopChips(poops)}</div>` : ''}
       </div>
-      ${count ? `<div class="poop-chips">${chips}</div>` : ''}
-      <div class="intake-controls">
-        <button class="step-btn plus poop-add" type="button" data-act="add-poop" style="flex:1;width:auto">
-          ＋ 记一次
-        </button>
+
+      <div class="excrete-row" data-kind="pee" data-count="${pees.length}">
+        <div class="excrete-head">
+          <span class="excrete-name"><span class="ico">💧</span>排尿</span>
+          <span class="excrete-count"><b>${pees.length}</b> 次</span>
+          ${lastPeeTime ? `<span class="excrete-detail">最近 ${lastPeeTime}</span>` : ''}
+          <button class="excrete-add" type="button" data-act="add-pee" aria-label="记一次排尿">＋</button>
+        </div>
+        ${pees.length ? `<div class="poop-chips">${peeChips(pees)}</div>` : ''}
       </div>
     </div>`;
 }
@@ -209,6 +244,16 @@ function openPoopSheet() {
         api.close();
         toast('已记录一次排便');
       });
+    },
+  });
+}
+
+async function addPeeQuick() {
+  await store.addPee({}, store.state.dateKey);
+  toast('已记录一次排尿', {
+    actionText: '撤销',
+    onAction: async () => {
+      await store.undoLastPee();
     },
   });
 }
@@ -337,7 +382,7 @@ export function refreshToday(root, kind = 'all') {
   }
 
   if (kind === 'all' || kind === 'intake' || kind === 'poop') {
-    const poopCard = root.querySelector('.poop-card');
+    const poopCard = root.querySelector('.excrete-card');
     if (poopCard) {
       const tmp = document.createElement('div');
       tmp.innerHTML = renderPoop(store.state.dateKey).trim();
@@ -604,10 +649,15 @@ function bindIntake(root) {
 }
 
 function bindPoop(root) {
-  const add = root.querySelector('[data-act="add-poop"]');
-  if (add && !add.__bound) {
-    add.__bound = true;
-    add.addEventListener('click', () => openPoopSheet());
+  const addPoop = root.querySelector('[data-act="add-poop"]');
+  if (addPoop && !addPoop.__bound) {
+    addPoop.__bound = true;
+    addPoop.addEventListener('click', () => openPoopSheet());
+  }
+  const addPee = root.querySelector('[data-act="add-pee"]');
+  if (addPee && !addPee.__bound) {
+    addPee.__bound = true;
+    addPee.addEventListener('click', () => addPeeQuick());
   }
   root.querySelectorAll('[data-poop-id]').forEach((chip) => {
     if (chip.__bound) return;

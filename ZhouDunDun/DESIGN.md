@@ -289,10 +289,10 @@ prefs -> { reminderMode: 'inapp' | 'ics', theme: 'light' }
 ```bash
 cd ZhouDunDun
 node tests/schedule.test.mjs    # 日程展开单测 43 项（含 weekly）
-node tests/ui-smoke.mjs         # 视口冒烟 158 项（440×956 / 390×844）
-node tests/contrast.test.mjs    # 亮色/暗色文字对比度 56 项（WCAG ≥4.5）
+node tests/ui-smoke.mjs         # 视口冒烟 176 项（440×956 / 390×844）
+node tests/contrast.test.mjs    # 亮色/暗色文字对比度 62 项（WCAG ≥4.5）
 node tests/export.test.mjs      # 导出备份三条路径 18 项
-node tests/backup.test.mjs      # 备份导出/导入完整性往返 53 项
+node tests/backup.test.mjs      # 备份导出/导入完整性往返 56 项
 sh tools/make-icons.sh          # 从照片重新生成图标（ffmpeg）
 ```
 
@@ -400,3 +400,16 @@ sh tools/make-icons.sh          # 从照片重新生成图标（ffmpeg）
 - 记录页「饮食」筛选里包含排便记录（`💩 排便 · 稀` + 备注），日期分组摘要加「便 N 次」
 - 对比度：`--muted` 全局加深（白底 3.3 → 5.2），总结统计标签改用 `--ink-soft`；contrast 测试扩到 56 项（新增排便卡/chip/状况按钮/总结卡）
 - `sw.js` 预缓存加入 `js/ui/summary.js`，版本 bump `zhoudun-v6`
+
+---
+
+## 17. v1.6：排尿记录（2026-11-28 第七轮）
+
+- 今日页的排便卡改成一张「排泄卡」，**两行**：`💩 排便` 与 `💧 排尿`
+  - 排便行：次数 + 状况汇总 + 每次的 chip（时间+状况，可删）+ `＋`（选状况弹层）
+  - 排尿行：次数 + 最近时间 + 每次的 chip（时间，可删）+ `＋`（**一键记录**，toast 可撤销）
+- 数据：新增 `type: 'pee'` 日志（`{ date, doneAt, note }`），`store.addPee()` / `store.peeLogsOnDate()` / `store.undoLastPee()`；备份 `sanitizeLog` 白名单加入 `pee`
+- 总结页：统计格改为 **2×2**（食量 / 饮水 / 排便 / 排尿）
+- 记录页：排尿记录（💧 排尿）纳入「饮食」筛选，分组摘要加「尿 N 次」
+- 测试：ui-smoke 176、backup 56、contrast 62（新增排泄卡两行与排尿 chip）
+- `sw.js` 版本 bump `zhoudun-v7`

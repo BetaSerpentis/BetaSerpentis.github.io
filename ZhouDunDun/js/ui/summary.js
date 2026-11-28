@@ -64,6 +64,7 @@ function renderDayCard(key) {
   const feedGoal = Math.max(1, Number(feedCfg.goal) || 0);
   const waterGoal = Math.max(1, Number(waterCfg.goal) || 0);
   const poop = poopSummary(key);
+  const peeCount = store.peeLogsOnDate(key).length;
   const meds = medsOfDay(key);
 
   const slots = expandDay(store.state.meds, key);
@@ -71,7 +72,7 @@ function renderDayCard(key) {
   const ref = key === today ? new Date() : endOfDay(key);
   const summary = summarizeDay(slots, doneSet, ref);
 
-  const isEmpty = !feed && !water && !poop.count && !meds.length && !slots.length;
+  const isEmpty = !feed && !water && !poop.count && !peeCount && !meds.length && !slots.length;
   if (isEmpty) return '';
 
   const feedOver = feed > feedGoal;
@@ -117,6 +118,10 @@ function renderDayCard(key) {
           <span class="s-k">排便</span>
           <span class="s-v"><b>${poop.count}</b><em> 次</em></span>
           ${poop.detail ? `<span class="s-sub">${escapeHtml(poop.detail)}</span>` : ''}
+        </div>
+        <div class="summary-stat">
+          <span class="s-k">排尿</span>
+          <span class="s-v"><b>${peeCount}</b><em> 次</em></span>
         </div>
       </div>
 
