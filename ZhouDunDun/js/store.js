@@ -4,7 +4,7 @@ import * as db from './db.js';
 import { dateKey, slotDate, uid } from './utils.js';
 
 export const DEFAULT_SETTINGS = {
-  feed: { goal: 60, unit: 'g', step: 10, name: '猫粮' },
+  feed: { goal: 85, unit: 'g', step: 15, name: '罐头' },
   water: { goal: 200, unit: 'ml', step: 50, name: '饮水' },
   prefs: { inAppReminder: true, overdueHighlight: true },
 };
@@ -81,9 +81,17 @@ export async function load() {
       settings[key] = Object.assign({}, DEFAULT_SETTINGS[key], settingsRaw[key]);
     }
   }
-  state.settings = settings;
+  state.settings = migrateSettings(settings);
   state.ready = true;
   emit('load');
+}
+
+/** 设置迁移：旧版本默认名「猫粮」→「罐头」（只改默认值） */
+function migrateSettings(settings) {
+  const next = JSON.parse(JSON.stringify(settings));
+  if (next.feed && next.feed.name === '猫粮') next.feed.name = '罐头';
+  if (next.water && next.water.name === '猫粮') next.water.name = '饮水';
+  return next;
 }
 
 // ---------- 查询 ----------
@@ -125,7 +133,7 @@ export async function toggleSlot(slot, extra = {}) {
   if (existing) {
     state.logMap.delete(slot.key);
     state.logs = state.logs.filter((l) => l.id !== slot.key);
-    emit('logs');
+    emit('slot');
     await db.deleteLog(slot.key);
     return { done: false };
   }
@@ -145,7 +153,7 @@ export async function toggleSlot(slot, extra = {}) {
   };
   state.logMap.set(log.id, log);
   state.logs.unshift(log);
-  emit('logs');
+  emit('slot');
   await db.putLog(log);
   return { done: true, log };
 }
@@ -341,11 +349,35 @@ export async function exportBackup() {
   };
 }
 
+const LOG_TYPES = new Set(['med', 'feed', 'water']);
+
+/** 备份文件里的记录做最小校验，避免脏数据进库 */
+function sanitizeLog(log) {
+  if (!log || typeof log !== 'object') return null;
+  if (!log.id || typeof log.id !== 'string') return null;
+  if (!LOG_TYPES.has(log.type)) return null;
+  if (typeof log.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(log.date)) return null;
+  const clean = { ...log };
+  if (clean.type === 'med') {
+    clean.doseValue = clean.doseValue == null ? null : Number(clean.doseValue);
+    clean.doseUnit = clean.doseUnit || '';
+  } else {
+    clean.delta = Number(clean.delta) || 0;
+    if (!clean.delta) return null;
+  }
+  clean.doneAt = Number(clean.doneAt) || Date.now();
+  return clean;
+}
+
 export async function importBackup(data) {
   if (!data || data.app !== 'zhoudun' || !Array.isArray(data.meds)) {
     throw new Error('不是有效的墩墩健康备份文件');
   }
+  if (data.version && Number(data.version) > 1) {
+    console.warn('备份来自更新版本，可能有不支持的字段', data.version);
+  }
   for (const med of data.meds) {
+    if (!med || !med.id || !med.name) continue;
     const record = { ...med };
     if (record.photoDataUrl) {
       record.photoBlob = await dataUrlToBlob(record.photoDataUrl);
@@ -354,12 +386,21 @@ export async function importBackup(data) {
     record.__url = null;
     if (record.photoBlob) attachPhotoUrl(record);
     const idx = state.meds.findIndex((m) => m.id === record.id);
-    if (idx >= 0) state.meds[idx] = record;
-    else state.meds.push(record);
+    if (idx >= 0) {
+      releasePhotoUrl(state.meds[idx]);
+      state.meds[idx] = record;
+    } else {
+      state.meds.push(record);
+    }
     await db.putMed(stripInternal(record));
   }
-  for (const log of data.logs || []) {
-    if (!log || !log.id) continue;
+  let skipped = 0;
+  for (const raw of data.logs || []) {
+    const log = sanitizeLog(raw);
+    if (!log) {
+      skipped++;
+      continue;
+    }
     if (!state.logMap.has(log.id)) {
       state.logMap.set(log.id, log);
       state.logs.push(log);
@@ -367,9 +408,9 @@ export async function importBackup(data) {
     await db.putLog(log);
   }
   state.logs.sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
-  if (data.settings) await saveSettings(data.settings);
+  if (data.settings) await saveSettings(migrateSettings(data.settings));
   emit('load');
-  return { meds: (data.meds || []).length, logs: (data.logs || []).length };
+  return { meds: (data.meds || []).length, logs: (data.logs || []).length, skipped };
 }
 
 function blobToDataUrl(blob) {

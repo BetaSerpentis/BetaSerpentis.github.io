@@ -1,4 +1,4 @@
-// 墩墩健康 — 今日页（用药时间线 + 食水进度）
+// 墩墩健康 — 今日页（食水进度 + 用药时间线）
 
 import * as store from '../store.js';
 import { expandDay, summarizeDay, safeStep } from '../schedule.js';
@@ -12,16 +12,27 @@ import {
   fmtNum,
   escapeHtml,
 } from '../utils.js';
-import { openSheet, toast, confirmDialog } from './sheet.js';
+import { openSheet, toast } from './sheet.js';
 
 const CHECK_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
+
+const INTAKE_META = {
+  feed: { emoji: '🥫', fallbackName: '罐头', fallbackStep: 15 },
+  water: { emoji: '💧', fallbackName: '饮水', fallbackStep: 50 },
+};
 
 export function scheduleShortLabel(sch) {
   if (!sch) return '';
   if (sch.type === 'fixed') {
     const n = (sch.times || []).length;
     return n > 1 ? `每天 ${n} 次` : '每天 1 次';
+  }
+  if (sch.type === 'weekly') {
+    const days = (sch.weekdays || []).map(Number).sort();
+    if (!days.length) return '每周';
+    const names = days.map((d) => '日一二三四五六'[d]).join('、');
+    return `每周${names}`;
   }
   if (sch.type === 'intervalH') return `每 ${Number(sch.every) || 1} 小时`;
   if (sch.type === 'intervalD') return `每 ${Number(sch.every) || 1} 天`;
@@ -50,15 +61,15 @@ function renderSlot(slot) {
   const log = store.state.logMap.get(slot.key);
   const now = Date.now();
   const isDone = !!log;
-  const isOverdue = !isDone && slot.at.getTime() <= now;
+  const prefs = store.state.settings.prefs || {};
+  const overdueVisible = prefs.inAppReminder !== false && prefs.overdueHighlight !== false;
+  const isOverdue = !isDone && slot.at.getTime() <= now && overdueVisible;
   const classes = ['slot'];
   if (isDone) classes.push('is-done');
   else if (isOverdue) classes.push('is-overdue');
   else classes.push('is-future');
 
-  const photo = slot.med.__url
-    ? `<img src="${slot.med.__url}" alt="">`
-    : '💊';
+  const photo = slot.med.__url ? `<img src="${slot.med.__url}" alt="">` : '💊';
 
   let timeExtra = '';
   if (isDone && log.doneAt) {
@@ -93,36 +104,81 @@ function renderSlot(slot) {
 
 function renderIntake(type) {
   const key = store.state.dateKey;
+  const meta = INTAKE_META[type];
   const cfg = store.state.settings[type] || {};
   const total = store.intakeTotal(key, type);
   const goal = Math.max(1, Number(cfg.goal) || 0);
-  const ratio = total / goal;
   const over = total > goal;
-  const pct = Math.min(100, Math.max(0, ratio * 100));
+  const pct = Math.min(100, Math.max(0, (total / goal) * 100));
   const unit = cfg.unit || (type === 'feed' ? 'g' : 'ml');
-  const name = cfg.name || (type === 'feed' ? '猫粮' : '饮水');
-  const icon = type === 'feed' ? '🍚' : '💧';
-  const step = safeStep(cfg.step, type === 'feed' ? 10 : 50);
+  const name = cfg.name || meta.fallbackName;
+  const step = safeStep(cfg.step, meta.fallbackStep);
   const overFlag = over ? `<span class="over-flag">+${fmtNum(total - goal)}</span>` : '';
 
   return `
     <div class="intake-card ${over ? 'is-over' : ''}" data-type="${type}" data-total="${total}" data-goal="${goal}">
       <div class="intake-head">
-        <span class="intake-name"><span class="ico">${icon}</span>${escapeHtml(name)}</span>
+        <span class="intake-name"><span class="ico">${meta.emoji}</span>${escapeHtml(name)}</span>
         <span class="intake-value ${over ? 'is-over' : ''}">
           <b>${fmtNum(total)}</b> / ${fmtNum(goal)} ${escapeHtml(unit)}${overFlag}
         </span>
       </div>
-      <div class="progress"><div class="progress-fill" style="width:${pct.toFixed(1)}%"></div></div>
-      <div class="intake-actions">
-        <button class="step-btn minus" type="button" data-sign="-1">
+      <div class="intake-controls">
+        <button class="step-btn minus" type="button" data-sign="-1" aria-label="减 ${fmtNum(step)}">
           <span class="sign">－</span>${fmtNum(step)}
         </button>
-        <button class="step-btn plus" type="button" data-sign="1">
+        <div class="progress"><div class="progress-fill" style="width:${pct.toFixed(1)}%"></div></div>
+        <button class="step-btn plus" type="button" data-sign="1" aria-label="加 ${fmtNum(step)}">
           <span class="sign">＋</span>${fmtNum(step)}
         </button>
       </div>
     </div>`;
+}
+
+function renderStatusBar(key, slots, summary) {
+  const prefs = store.state.settings.prefs || {};
+  const remind = prefs.inAppReminder !== false;
+  const overdueVisible = remind && prefs.overdueHighlight !== false;
+  let cls = '';
+  let html = '';
+  if (!slots.length) {
+    cls = 'is-clear';
+    html = '<span class="dot"></span>今天没有用药安排';
+  } else if (summary.overdue.length && overdueVisible) {
+    cls = 'is-overdue';
+    const first = summary.overdue[0];
+    html = `<span class="dot"></span><span class="sb-text">逾期 <strong>${
+      summary.overdue.length
+    }</strong> 项 · ${first.time} ${escapeHtml(first.medName)}（${humanDelta(
+      Date.now() - first.at.getTime()
+    )}前）</span>`;
+  } else if (summary.next) {
+    html = `<span class="dot"></span><span class="sb-text">下次 <strong>${
+      summary.next.time
+    }</strong> ${escapeHtml(summary.next.medName)} ${escapeHtml(
+      doseText(summary.next.doseValue, summary.next.doseUnit)
+    )}</span>`;
+  } else {
+    cls = 'is-clear';
+    html = '<span class="dot"></span><span class="sb-text">今天的药都喂完啦，真棒 🎉</span>';
+  }
+  return `<div class="statusbar ${cls}">${html}</div>`;
+}
+
+function renderSlotList(key, slots, summary) {
+  const isToday = key === dateKey();
+  if (!slots.length) {
+    return `<div class="empty">
+      <span class="empty-emoji">💊</span>
+      ${isToday ? '还没有用药安排' : '这天没有用药安排'}<br>
+      <span class="link" data-act="goto-settings">去设置里添加墩墩的药</span>
+    </div>`;
+  }
+  return slots.map(renderSlot).join('');
+}
+
+function medProgressText(slots, summary) {
+  return slots.length ? `${summary.doneCount}/${summary.total} 已完成` : '';
 }
 
 export function renderTodayHTML() {
@@ -130,38 +186,6 @@ export function renderTodayHTML() {
   const isToday = key === dateKey();
   const rel = dayLabel(key);
   const relHtml = /^\d/.test(rel) ? '' : `<span class="rel">${rel}</span>`;
-
-  let statusCls = '';
-  let statusHtml = '';
-  if (!slots.length) {
-    statusCls = 'is-clear';
-    statusHtml = '<span class="dot"></span>今天没有用药安排';
-  } else if (summary.overdue.length) {
-    statusCls = 'is-overdue';
-    const first = summary.overdue[0];
-    statusHtml = `<span class="dot"></span><span class="sb-text">逾期 <strong>${
-      summary.overdue.length
-    }</strong> 项 · ${first.time} ${escapeHtml(first.medName)}（${humanDelta(
-      Date.now() - first.at.getTime()
-    )}前）</span>`;
-  } else if (summary.next) {
-    statusHtml = `<span class="dot"></span><span class="sb-text">下次 <strong>${
-      summary.next.time
-    }</strong> ${escapeHtml(summary.next.medName)} ${escapeHtml(
-      doseText(summary.next.doseValue, summary.next.doseUnit)
-    )}</span>`;
-  } else {
-    statusCls = 'is-clear';
-    statusHtml = '<span class="dot"></span><span class="sb-text">今天的药都喂完啦，真棒 🎉</span>';
-  }
-
-  const slotList = slots.length
-    ? slots.map(renderSlot).join('')
-    : `<div class="empty">
-         <span class="empty-emoji">💊</span>
-         ${isToday ? '还没有用药安排' : '这天没有用药安排'}<br>
-         <span class="link" data-act="goto-settings">去设置里添加墩墩的药</span>
-       </div>`;
 
   return `
     <section class="view view-today" data-date="${key}">
@@ -174,23 +198,52 @@ export function renderTodayHTML() {
         <button class="day-switch-btn" type="button" data-day="1" aria-label="后一天">›</button>
       </div>
 
-      <div class="statusbar ${statusCls}">${statusHtml}</div>
-
-      <div class="section-head">
-        <h2 class="section-title">${isToday ? '今日用药' : '用药安排'}</h2>
-        <span class="section-note">${
-          slots.length ? `${summary.doneCount}/${summary.total} 已完成` : ''
-        }</span>
-      </div>
-      <div class="slot-list">${slotList}</div>
+      ${renderStatusBar(key, slots, summary)}
 
       <div class="section-head">
         <h2 class="section-title">${isToday ? '今日饮食' : '饮食记录'}</h2>
-        <span class="section-note">点 ＋ 记一笔，长按可连加</span>
       </div>
       ${renderIntake('feed')}
       ${renderIntake('water')}
+
+      <div class="section-head">
+        <h2 class="section-title">${isToday ? '今日用药' : '用药安排'}</h2>
+        <span class="section-note" data-role="med-progress">${medProgressText(slots, summary)}</span>
+      </div>
+      <div class="slot-list">${renderSlotList(key, slots, summary)}</div>
     </section>`;
+}
+
+/**
+ * 局部刷新（避免整页重建导致的闪烁）
+ * @param {HTMLElement} root
+ * @param {'slots'|'intake'|'all'} kind
+ */
+export function refreshToday(root, kind = 'all') {
+  if (!root) return;
+  const { key, slots, summary } = computeToday();
+
+  if (kind === 'all' || kind === 'slots') {
+    const statusEl = root.querySelector('.statusbar');
+    if (statusEl) statusEl.outerHTML = renderStatusBar(key, slots, summary);
+    const listEl = root.querySelector('.slot-list');
+    if (listEl) listEl.innerHTML = renderSlotList(key, slots, summary);
+    const note = root.querySelector('[data-role="med-progress"]');
+    if (note) note.textContent = medProgressText(slots, summary);
+    bindSlots(root);
+  }
+
+  if (kind === 'all' || kind === 'intake') {
+    for (const type of ['feed', 'water']) {
+      const card = root.querySelector(`.intake-card[data-type="${type}"]`);
+      if (!card) continue;
+      const tmp = document.createElement('div');
+      tmp.innerHTML = renderIntake(type).trim();
+      const fresh = tmp.firstElementChild;
+      card.outerHTML = fresh.outerHTML;
+    }
+    bindIntake(root);
+  }
 }
 
 // ---------------- 交互 ----------------
@@ -318,11 +371,36 @@ function unitOptions(current) {
     .join('');
 }
 
+function bindSlots(root) {
+  root.querySelectorAll('.slot').forEach((card) => {
+    if (card.__bound) return;
+    card.__bound = true;
+    const check = card.querySelector('.slot-check');
+    const more = card.querySelector('.slot-more');
+    const main = card.querySelector('.slot-main');
+
+    check.addEventListener('click', async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      await toggleSlotByKey(card.dataset.key);
+    });
+    more.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      bindSlotDetail(card);
+    });
+    main.addEventListener('click', () => bindSlotDetail(card));
+  });
+}
+
 /** 食水加减（单击一步，长按连加；松手时合并成一条记录） */
 function bindIntakeCard(card) {
+  if (card.__bound) return;
+  card.__bound = true;
+
   const type = card.dataset.type;
+  const meta = INTAKE_META[type];
   const cfg = store.state.settings[type] || {};
-  const step = safeStep(cfg.step, type === 'feed' ? 10 : 50);
+  const step = safeStep(cfg.step, meta.fallbackStep);
   const valueEl = card.querySelector('.intake-value b');
   const fillEl = card.querySelector('.progress-fill');
   const goal = Number(card.dataset.goal) || 1;
@@ -339,15 +417,16 @@ function bindIntakeCard(card) {
     valueEl.textContent = fmtNum(total);
     fillEl.style.width = `${pct.toFixed(1)}%`;
     card.classList.toggle('is-over', over);
-    card.querySelector('.intake-value').classList.toggle('is-over', over);
-    const flag = card.querySelector('.over-flag');
+    const valueBox = card.querySelector('.intake-value');
+    valueBox.classList.toggle('is-over', over);
+    const flag = valueBox.querySelector('.over-flag');
     if (over) {
       if (flag) flag.textContent = `+${fmtNum(total - goal)}`;
       else {
         const span = document.createElement('span');
         span.className = 'over-flag';
         span.textContent = `+${fmtNum(total - goal)}`;
-        card.querySelector('.intake-value').append(span);
+        valueBox.append(span);
       }
     } else if (flag) {
       flag.remove();
@@ -366,7 +445,7 @@ function bindIntakeCard(card) {
     if (next < 0) return; // 不允许负摄入
     acc += sign * step;
     preview(baseTotal + acc);
-    if (navigator.vibrate) navigator.vibrate(4);
+    if (navigator.vibrate && !pressing) navigator.vibrate(4);
   };
 
   card.querySelectorAll('.step-btn').forEach((btn) => {
@@ -397,7 +476,6 @@ function bindIntakeCard(card) {
     btn.addEventListener('pointerup', stop);
     btn.addEventListener('pointercancel', stop);
     btn.addEventListener('pointerleave', stop);
-    // 无障碍：键盘触发
     btn.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter' || ev.key === ' ') {
         ev.preventDefault();
@@ -408,28 +486,17 @@ function bindIntakeCard(card) {
   });
 }
 
-export function bindToday(root, { goToSettings } = {}) {
-  root.querySelectorAll('.slot').forEach((card) => {
-    const check = card.querySelector('.slot-check');
-    const more = card.querySelector('.slot-more');
-    const main = card.querySelector('.slot-main');
-
-    const toggle = async (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      await toggleSlotByKey(card.dataset.key);
-    };
-    check.addEventListener('click', toggle);
-    more.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      bindSlotDetail(card);
-    });
-    main.addEventListener('click', () => bindSlotDetail(card));
-  });
-
+function bindIntake(root) {
   root.querySelectorAll('.intake-card').forEach(bindIntakeCard);
+}
+
+export function bindToday(root, { goToSettings } = {}) {
+  bindSlots(root);
+  bindIntake(root);
 
   root.querySelectorAll('[data-day]').forEach((btn) => {
+    if (btn.__bound) return;
+    btn.__bound = true;
     btn.addEventListener('click', () => {
       const v = btn.dataset.day;
       if (v === 'today') store.state.dateKey = dateKey();

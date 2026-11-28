@@ -104,84 +104,9 @@ select {
   position: relative;
 }
 
-.topbar {
-  flex: 0 0 auto;
-  padding: calc(var(--safe-top) + 8px) 18px 10px;
-  background: linear-gradient(180deg, #fff7ee 0%, var(--cream) 100%);
-  border-bottom: 1px solid transparent;
-}
-
-.topbar-inner {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-width: 0;
-}
-
-.brand-avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 11px;
-  background: var(--orange);
-  display: grid;
-  place-items: center;
-  font-size: 18px;
-  flex: 0 0 auto;
-  box-shadow: 0 2px 8px rgba(249, 115, 22, 0.32);
-}
-
-.brand-text {
-  min-width: 0;
-}
-
-.brand-title {
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
-  line-height: 1.15;
-}
-
-.brand-sub {
-  font-size: 12px;
-  color: var(--muted);
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.topbar-badge {
-  margin-left: auto;
-  flex: 0 0 auto;
-  font-size: 12.5px;
-  font-weight: 700;
-  padding: 6px 11px;
-  border-radius: 999px;
-  background: var(--orange-soft);
-  color: var(--orange-dark);
-  white-space: nowrap;
-}
-
-.topbar-badge.is-clear {
-  background: var(--green-soft);
-  color: var(--green);
-}
-
-.topbar-badge.is-overdue {
-  background: var(--red);
-  color: #fff;
-  box-shadow: 0 3px 10px rgba(229, 72, 77, 0.35);
-}
-
 /* 状态条：下次该喂什么 */
 .statusbar {
-  margin: 6px 18px 0;
+  margin: 6px 0 0;
   padding: 9px 13px;
   border-radius: var(--radius-sm);
   background: #fff;
@@ -238,10 +163,14 @@ select {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 4px 18px calc(20px + var(--safe-bottom));
+  padding: calc(var(--safe-top) + 12px) 18px calc(20px + var(--safe-bottom));
 }
 
 .view {
+  /* 只在切换页签时播淡入（.main.is-switching），数据刷新时不重播，避免闪烁 */
+}
+
+.main.is-switching .view {
   animation: fade-in 0.16s ease-out;
 }
 
@@ -546,7 +475,7 @@ select {
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-card);
-  padding: 13px 14px 14px;
+  padding: 12px 14px 13px;
   margin-bottom: 10px;
 }
 
@@ -600,6 +529,7 @@ select {
 
 .progress {
   height: 12px;
+  min-width: 40px;
   border-radius: 999px;
   background: #f4eae0;
   margin: 10px 0 11px;
@@ -639,28 +569,43 @@ select {
   border-right: none;
 }
 
-.intake-actions {
+.intake-controls {
   display: flex;
-  gap: 9px;
+  align-items: center;
+  gap: 10px;
+  margin-top: 9px;
+}
+
+.intake-controls .progress {
+  flex: 1 1 auto;
+  margin: 0;
 }
 
 .step-btn {
-  flex: 1;
-  height: 44px;
-  border-radius: 13px;
+  flex: 0 0 auto;
+  width: 62px;
+  height: 40px;
+  position: relative;
+  border-radius: 12px;
   background: #f8f1ea;
   color: var(--ink);
-  font-size: 15.5px;
+  font-size: 14.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 2px;
   transition: transform 0.1s ease, background 0.15s ease;
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
+}
+
+.step-btn::after {
+  content: '';
+  position: absolute;
+  inset: -2px -1px;
 }
 
 .step-btn:active {
@@ -1533,14 +1478,6 @@ select {
     padding-left: 20px;
     padding-right: 20px;
   }
-  .topbar {
-    padding-left: 20px;
-    padding-right: 20px;
-  }
-  .statusbar {
-    margin-left: 20px;
-    margin-right: 20px;
-  }
   .slot {
     padding: 12px 15px;
   }
@@ -1565,9 +1502,6 @@ select {
   }
   body {
     background: var(--cream);
-  }
-  .topbar {
-    background: linear-gradient(180deg, #1e1611 0%, var(--cream) 100%);
   }
   .tabbar {
     background: rgba(23, 18, 15, 0.94);
@@ -1660,4 +1594,46 @@ select {
   margin: 0;
   font-size: 16px;
   cursor: pointer;
+}
+
+/* 每周固定几日：星期选择 */
+.weekday-picker {
+  display: flex;
+  gap: 6px;
+  margin: 2px 0 2px;
+}
+
+.wd-chip {
+  flex: 1;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 650;
+  transition: all 0.12s ease;
+}
+
+.wd-chip.is-on {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(249, 115, 22, 0.28);
+}
+
+.wd-chip:active {
+  transform: scale(0.95);
+}
+
+@media (prefers-color-scheme: dark) {
+  .wd-chip {
+    background: #241d18;
+    border-color: var(--line);
+    color: var(--ink-soft);
+  }
+  .wd-chip.is-on {
+    background: var(--orange);
+    color: #fff;
+  }
 }

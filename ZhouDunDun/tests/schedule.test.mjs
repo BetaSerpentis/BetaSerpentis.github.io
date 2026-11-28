@@ -85,6 +85,39 @@ eq(
   []
 );
 
+// ---------- weekly：每周固定几日 ----------
+
+// 2026-11-28 是周六（getDay = 6）
+eq('weekly 周六命中', scheduleTimesForDay(
+  { id: 'w1', type: 'weekly', weekdays: [3, 6], time: '09:00', startDate: '2026-11-01', active: true },
+  '2026-11-28'
+), ['09:00']);
+
+eq('weekly 周三命中', scheduleTimesForDay(
+  { id: 'w1', type: 'weekly', weekdays: [3, 6], time: '09:00', startDate: '2026-11-01', active: true },
+  '2026-12-02'
+), ['09:00']);
+
+eq('weekly 不在选定日 → 空', scheduleTimesForDay(
+  { id: 'w1', type: 'weekly', weekdays: [3, 6], time: '09:00', startDate: '2026-11-01', active: true },
+  '2026-11-30'
+), []);
+
+eq('weekly 开始日之前不展开', scheduleTimesForDay(
+  { id: 'w1', type: 'weekly', weekdays: [6], time: '09:00', startDate: '2026-11-29', active: true },
+  '2026-11-28'
+), []);
+
+eq('weekly 没选星期 → 空', scheduleTimesForDay(
+  { id: 'w1', type: 'weekly', weekdays: [], time: '09:00' },
+  '2026-11-28'
+), []);
+
+eq('weekly 缺时间时用 09:00 兜底', scheduleTimesForDay(
+  { id: 'w1', type: 'weekly', weekdays: [6] },
+  '2026-11-28'
+), ['09:00']);
+
 // ---------- intervalD：每隔 N 天 ----------
 
 const schD = { id: 'schD', type: 'intervalD', every: 3, time: '09:00', startDate: '2026-11-28', active: true };
@@ -166,8 +199,9 @@ eq('summarize 全部完成后无逾期', s2.overdue.length, 0);
 // 今天的实际日期
 ok('dateKey 可解析', /^\d{4}-\d{2}-\d{2}$/.test(dateKey()));
 
-// 三种类型标签齐全
-ok('SCHEDULE_TYPES 三种类型', Object.keys(SCHEDULE_TYPES).length === 3);
+// 四种类型标签齐全
+ok('SCHEDULE_TYPES 四种类型', Object.keys(SCHEDULE_TYPES).length === 4, Object.keys(SCHEDULE_TYPES).join(','));
+ok('SCHEDULE_TYPES 含 weekly', SCHEDULE_TYPES.weekly === '每周固定几日');
 
 // inRange
 ok('inRange 上界', inRange({ startDate: '2026-11-01' }, '2026-11-28') === true);

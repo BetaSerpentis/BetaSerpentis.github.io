@@ -1,81 +1,46 @@
 // 墩墩健康 — 启动与视图编排
 
 import * as store from './store.js';
-import { bindToday, computeToday, renderTodayHTML } from './ui/today.js';
+import { bindToday, renderTodayHTML, refreshToday } from './ui/today.js';
 import { bindHistory, renderHistoryHTML } from './ui/history.js';
 import { bindSettings, renderSettingsHTML } from './ui/settings.js';
 import { closeSheet, isSheetOpen } from './ui/sheet.js';
-import { dateKey, fullDateLabel, weekdayLabel } from './utils.js';
+import { dateKey, fullDateLabel } from './utils.js';
+import { expandDay, summarizeDay } from './schedule.js';
 
 const VIEWS = ['today', 'history', 'settings'];
 
 const dom = {
   main: null,
-  badge: null,
-  sub: null,
   tabbar: null,
 };
 
-function updateChrome() {
-  const summary = todaySummaryForBadge();
-
-  // 顶部副标题
-  if (dom.sub) {
-    const d = store.state.dateKey;
-    dom.sub.textContent =
-      store.state.view === 'today' && d === dateKey()
-        ? `今天 · ${fullDateLabel(d)}`
-        : fullDateLabel(d);
-  }
-
-  // 徽标：常驻显示今日待喂（不受当前页签影响）
-  if (dom.badge) {
-    const prefs = store.state.settings.prefs || {};
-    dom.badge.classList.remove('is-clear', 'is-overdue');
-
-    if (!store.state.meds.length) {
-      dom.badge.textContent = '未设置药品';
-      dom.badge.classList.add('is-clear');
-    } else if (!summary.total) {
-      dom.badge.textContent = '今天没安排';
-      dom.badge.classList.add('is-clear');
-    } else if (prefs.inAppReminder === false) {
-      dom.badge.textContent = `${summary.doneCount}/${summary.total} 已完成`;
-    } else if (summary.overdue.length) {
-      dom.badge.textContent = `逾期 ${summary.overdue.length}`;
-      dom.badge.classList.add('is-overdue');
-    } else if (!summary.pendingCount) {
-      dom.badge.textContent = '全部完成';
-      dom.badge.classList.add('is-clear');
-    } else {
-      dom.badge.textContent = `待喂 ${summary.pendingCount}`;
-    }
-  }
-
-  // Tab
-  if (dom.tabbar) {
-    dom.tabbar.querySelectorAll('.tab').forEach((tab) => {
-      const active = tab.dataset.view === store.state.view;
-      tab.classList.toggle('is-active', active);
-      tab.setAttribute('aria-selected', active ? 'true' : 'false');
-    });
-    const badge = dom.tabbar.querySelector('.tab[data-view="today"] .tab-badge');
-    if (badge) {
-      const overdue = summary.overdue.length;
-      badge.textContent = String(overdue);
-      badge.classList.toggle('hide', !overdue);
-    }
-  }
+/** 今日逾期数（用于底部 Tab 红点） */
+function todayOverdueCount() {
+  const key = dateKey();
+  const slots = expandDay(store.state.meds, key);
+  const doneSet = store.logIdSetOnDate(key);
+  const summary = summarizeDay(slots, doneSet, new Date());
+  return { overdue: summary.overdue.length, pending: summary.pendingCount, total: summary.total };
 }
 
-/** 今日摘要（用于徽标）——不受 dateKey 影响，始终看今天 */
-function todaySummaryForBadge() {
-  const key = dateKey();
-  const saved = store.state.dateKey;
-  store.state.dateKey = key;
-  const res = computeToday();
-  store.state.dateKey = saved;
-  return res.summary;
+function updateChrome() {
+  if (!dom.tabbar) return;
+
+  dom.tabbar.querySelectorAll('.tab').forEach((tab) => {
+    const active = tab.dataset.view === store.state.view;
+    tab.classList.toggle('is-active', active);
+    tab.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+
+  const badge = dom.tabbar.querySelector('.tab[data-view="today"] .tab-badge');
+  if (badge) {
+    const prefs = store.state.settings.prefs || {};
+    const { overdue } = todayOverdueCount();
+    const enabled = prefs.inAppReminder !== false;
+    badge.textContent = String(overdue);
+    badge.classList.toggle('hide', !enabled || !overdue);
+  }
 }
 
 function renderCurrentView() {
@@ -85,9 +50,7 @@ function renderCurrentView() {
 
   if (store.state.view === 'today') {
     main.innerHTML = renderTodayHTML();
-    bindToday(main, {
-      goToSettings: () => switchView('settings'),
-    });
+    bindToday(main, { goToSettings: () => switchView('settings') });
   } else if (store.state.view === 'history') {
     main.innerHTML = renderHistoryHTML();
     bindHistory(main);
@@ -105,10 +68,10 @@ function switchView(view) {
   if (store.state.view === view) return;
   store.state.view = view;
   dom.main.scrollTop = 0;
+  // 只有切换页签时才播淡入，避免数据刷新时重播动画造成闪烁
+  dom.main.classList.add('is-switching');
   renderCurrentView();
-  if (dom.sub) {
-    dom.sub.textContent = `${fullDateLabel(store.state.dateKey)}`;
-  }
+  setTimeout(() => dom.main.classList.remove('is-switching'), 220);
   updateChrome();
 }
 
@@ -116,35 +79,25 @@ function refreshTick() {
   // 定时刷新「逾期」状态：不打断开弹层，也不打断正在按住的加减
   if (isSheetOpen()) return;
   if (document.querySelector('.step-btn:active')) return;
-  if (store.state.view !== 'today') {
-    updateChrome();
-    return;
-  }
-  const main = dom.main;
-  const scrollTop = main.scrollTop;
-  main.innerHTML = renderTodayHTML();
-  bindToday(main, { goToSettings: () => switchView('settings') });
-  main.scrollTop = scrollTop;
-  updateChrome();
+  if (store.state.view === 'today') refreshToday(dom.main, 'slots');
+  else updateChrome();
 }
 
 /** 回到前台时若已跨天，自动切到今天 */
 function handleResume() {
   const nowKey = dateKey();
-  if (store.state.dateKey !== nowKey && store.state.view === 'today') {
-    const isOldToday = store.state.dateKey < nowKey;
-    if (isOldToday) store.state.dateKey = nowKey;
+  if (store.state.view === 'today' && store.state.dateKey < nowKey) {
+    store.state.dateKey = nowKey;
+    renderCurrentView();
+    return;
   }
   refreshTick();
 }
 
 async function boot() {
   dom.main = document.getElementById('main');
-  dom.badge = document.getElementById('top-badge');
-  dom.sub = document.getElementById('brand-sub');
   dom.tabbar = document.getElementById('tabbar');
 
-  // Tab 事件
   dom.tabbar.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       closeSheet();
@@ -155,10 +108,24 @@ async function boot() {
   await store.load();
   renderCurrentView();
 
-  // 任何数据变化都重渲染当前视图（滚动位置由 renderCurrentView 保留）
-  store.subscribe(() => renderCurrentView());
+  store.subscribe((reason) => {
+    // 今日页的常见变更做局部刷新 —— 避免整页重建引起闪烁
+    if (store.state.view === 'today' && !isSheetOpen()) {
+      if (reason === 'slot') {
+        refreshToday(dom.main, 'slots');
+        updateChrome();
+        return;
+      }
+      if (reason === 'logs') {
+        refreshToday(dom.main, 'intake');
+        updateChrome();
+        return;
+      }
+    }
+    renderCurrentView();
+  });
 
-  // 定时检查（每 30 秒），用于更新逾期与徽标
+  // 每 30 秒检查一次逾期与徽标
   setInterval(() => {
     if (document.hidden) return;
     refreshTick();
@@ -175,7 +142,6 @@ async function boot() {
         console.warn('SW 注册失败（离线功能不可用）', e);
       });
     };
-    // boot 是异步的，load 可能已经触发，两者都要兼顾
     if (document.readyState === 'complete') registerSw();
     else window.addEventListener('load', registerSw, { once: true });
   }

@@ -47,7 +47,9 @@ function renderRecord(log, { deletable = true } = {}) {
   const unit = log.unit || '';
   const delta = Number(log.delta) || 0;
   const sign = delta > 0 ? '+' : '';
-  const label = log.type === 'water' ? '饮水' : '猫粮';
+  const label =
+    (store.state.settings[log.type] && store.state.settings[log.type].name) ||
+    (log.type === 'water' ? '饮水' : '罐头');
   return `
     <div class="record ${typeCls}" data-log-id="${escapeHtml(log.id)}">
       <div class="r-icon">${log.type === 'water' ? '💧' : '🍚'}</div>

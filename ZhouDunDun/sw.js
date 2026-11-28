@@ -1,7 +1,7 @@
 // 墩墩健康 — Service Worker
 // 策略：app shell 预缓存（离线可用）+ HTML network-first + 静态资源 stale-while-revalidate
 
-const CACHE_NAME = 'zhoudun-v1';
+const CACHE_NAME = 'zhoudun-v2';
 
 const PRECACHE_URLS = [
   './',

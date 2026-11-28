@@ -24,6 +24,7 @@ function scheduleSummary(med) {
   if (!list.length) return '未设置计划';
   const parts = list.map((s) => {
     if (s.type === 'fixed') return scheduleShortLabel(s) + (s.times && s.times.length ? ` ${s.times.join('、')}` : '');
+    if (s.type === 'weekly') return `${scheduleShortLabel(s)} ${s.time || ''}`;
     if (s.type === 'intervalH') return `${scheduleShortLabel(s)}（首次 ${(s.anchor || '').slice(11, 16) || '--:--'}）`;
     if (s.type === 'intervalD') return `${scheduleShortLabel(s)} ${s.time || ''}`;
     return '';
@@ -74,7 +75,7 @@ export function renderSettingsHTML() {
         </div>
         <div class="settings-card">
           <div class="field-row">
-            <label class="field-label" for="set-feed-goal">猫粮每日目标</label>
+            <label class="field-label" for="set-feed-goal">${escapeHtml(s.feed.name || '罐头')}每日目标</label>
             <div class="field-control">
               <input id="set-feed-goal" type="number" inputmode="decimal" min="0" step="1"
                 data-path="feed.goal" value="${fmtNum(s.feed.goal)}">
@@ -82,7 +83,7 @@ export function renderSettingsHTML() {
             </div>
           </div>
           <div class="field-row">
-            <label class="field-label" for="set-feed-step">猫粮每次加减</label>
+            <label class="field-label" for="set-feed-step">${escapeHtml(s.feed.name || '罐头')}每次加减</label>
             <div class="field-control">
               <input id="set-feed-step" type="number" inputmode="decimal" min="0" step="1"
                 data-path="feed.step" value="${fmtNum(s.feed.step)}">
@@ -114,11 +115,11 @@ export function renderSettingsHTML() {
         </div>
         <div class="settings-card">
           <div class="field-row">
-            <div class="field-label">应用内提醒<span class="field-hint">顶部徽标 + 逾期高亮</span></div>
+            <div class="field-label">提醒红点<span class="field-hint">底部「今日」角标数字</span></div>
             <div class="switch ${s.prefs.inAppReminder !== false ? 'is-on' : ''}" data-switch="prefs.inAppReminder"></div>
           </div>
           <div class="field-row">
-            <div class="field-label">逾期提醒<span class="field-hint">到点未喂标红提示</span></div>
+            <div class="field-label">逾期标红<span class="field-hint">到点未喂的卡片与状态条标红</span></div>
             <div class="switch ${s.prefs.overdueHighlight !== false ? 'is-on' : ''}" data-switch="prefs.overdueHighlight"></div>
           </div>
         </div>
@@ -172,6 +173,8 @@ function newMed() {
 function emptySchedule(type) {
   const start = dateKey();
   if (type === 'fixed') return { id: uid('sch'), type, times: ['08:00'], startDate: start, active: true };
+  if (type === 'weekly')
+    return { id: uid('sch'), type, weekdays: [3, 6], time: '09:00', startDate: start, active: true };
   if (type === 'intervalH')
     return { id: uid('sch'), type, every: 8, anchor: `${start}T08:00`, startDate: start, active: true };
   return { id: uid('sch'), type, every: 3, time: '09:00', startDate: start, active: true };
@@ -194,6 +197,21 @@ function renderScheduleCard(sch) {
         <label class="time-chip add">＋ 时间
           <input type="time" data-new-time="${sch.id}" aria-label="添加时间">
         </label>
+      </div>`;
+  } else if (sch.type === 'weekly') {
+    const days = (sch.weekdays || []).map(Number);
+    const chips = ['日', '一', '二', '三', '四', '五', '六']
+      .map(
+        (label, i) =>
+          `<button class="wd-chip ${days.includes(i) ? 'is-on' : ''}" type="button"
+             data-wd="${i}" data-wd-sch="${sch.id}">${label}</button>`
+      )
+      .join('');
+    inner = `
+      <div class="weekday-picker">${chips}</div>
+      <div class="sched-row">
+        <span>时间</span>
+        <input type="time" data-sch-field="time" data-sch-id="${sch.id}" value="${escapeHtml(sch.time || '09:00')}">
       </div>`;
   } else if (sch.type === 'intervalH') {
     inner = `
@@ -286,6 +304,7 @@ function renderEditorBody() {
         pickerOpen
           ? `<div class="sched-type-picker">
                <button class="link-btn" type="button" data-pick-type="fixed">每天固定时刻<span class="field-hint">如 08:00、20:00 各一次</span></button>
+               <button class="link-btn" type="button" data-pick-type="weekly">每周固定几日<span class="field-hint">如每周三、周六各一次</span></button>
                <button class="link-btn" type="button" data-pick-type="intervalH">每隔 N 小时<span class="field-hint">如每隔 8 小时，从首次服药开始算</span></button>
                <button class="link-btn" type="button" data-pick-type="intervalD">每隔 N 天<span class="field-hint">如驱虫药每 3 天一次</span></button>
                <button class="link-btn" type="button" data-pick-cancel style="color:var(--muted)">取消</button>
@@ -465,6 +484,23 @@ function mountEditor(api) {
     });
   });
 
+  // 每周固定几日：星期切换
+  body.querySelectorAll('[data-wd]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sch = draft.schedules.find((s) => s.id === btn.dataset.wdSch);
+      if (!sch) return;
+      const day = Number(btn.dataset.wd);
+      sch.weekdays = (sch.weekdays || []).map(Number);
+      const idx = sch.weekdays.indexOf(day);
+      if (idx >= 0) sch.weekdays.splice(idx, 1);
+      else sch.weekdays.push(day);
+      sch.weekdays.sort();
+      btn.classList.toggle('is-on');
+      const label = body.querySelector(`[data-sch-card="${sch.id}"] .sched-type`);
+      if (label) label.textContent = scheduleShortLabel(sch);
+    });
+  });
+
   // 固定时刻：删除时间
   body.querySelectorAll('[data-del-time]').forEach((chip) => {
     chip.addEventListener('click', (ev) => {
@@ -626,7 +662,8 @@ export function bindSettings(root) {
         return;
       }
       const result = await store.importBackup(data);
-      toast(`已导入 ${result.meds} 种药品 / ${result.logs} 条记录`);
+      const skipNote = result.skipped ? `（跳过 ${result.skipped} 条无效记录）` : '';
+      toast(`已导入 ${result.meds} 种药品 / ${result.logs} 条记录${skipNote}`);
     } catch (e) {
       console.error(e);
       toast('导入失败：文件格式不对');

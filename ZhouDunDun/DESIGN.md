@@ -21,7 +21,7 @@
 | 编号 | 需求 | 说明 |
 |---|---|---|
 | R1 | 药品档案 CRUD | 名称、剂量值+单位、备注、药品图样（拍照/相册上传）、启停 |
-| R2 | 服药计划 | 一个药可以有多个计划：**固定时刻**（每天 08:00、20:00）、**每隔 N 小时**（每隔 8 小时）、**每隔 N 天**（每 3 天一次）；带生效起始日、可暂停 |
+| R2 | 服药计划 | 一个药可以有多个计划：**固定时刻**（每天 08:00、20:00）、**每周固定几日**（每周三、周六）、**每隔 N 小时**（每隔 8 小时）、**每隔 N 天**（每 3 天一次）；带生效起始日、可暂停 |
 | R3 | 今日日程 | 把当天所有计划的"应服时点"展开成时间线，按时间升序，显示药名/剂量/图样 |
 | R4 | 打卡 | 点圆点＝已完成，写入一条记录（幂等，重复点＝撤销）；可补记漏掉的时点 |
 | R5 | 食/水进度 | 每日目标量（g / ml）、步长、`＋`/`－` 调整、可超额（进度条封顶但数值照实显示） |
@@ -106,6 +106,7 @@ ZhouDunDun/
   active: true,
   schedules: [
     { id: 'sch_1', type: 'fixed',   times: ['08:00','20:00'], startDate: '2026-11-28', endDate: null },
+    { id: 'sch_w', type: 'weekly',  weekdays: [3, 6], time: '09:00', startDate: '2026-11-28' },
     { id: 'sch_2', type: 'intervalH', every: 8, anchor: '2026-11-28T08:00', startDate: '2026-11-28' },
     { id: 'sch_3', type: 'intervalD', every: 3, time: '09:00', startDate: '2026-11-28' }
   ],
@@ -287,9 +288,10 @@ prefs -> { reminderMode: 'inapp' | 'ics', theme: 'light' }
 
 ```bash
 cd ZhouDunDun
-node tests/schedule.test.mjs   # 日程展开单测 36 项
-node tests/ui-smoke.mjs        # 视口冒烟 78 项（440×956 / 390×844）
-node tools/make-icons.mjs      # 重新生成图标
+node tests/schedule.test.mjs    # 日程展开单测 43 项（含 weekly）
+node tests/ui-smoke.mjs         # 视口冒烟 102 项（440×956 / 390×844）
+node tests/backup.test.mjs      # 备份导出/导入完整性往返 46 项
+sh tools/make-icons.sh          # 从照片重新生成图标（ffmpeg）
 ```
 
 已知限制：
@@ -299,3 +301,28 @@ node tools/make-icons.mjs      # 重新生成图标
 - 刷新/更新版本后，旧 sw 缓存由 `CACHE_NAME` 版本号控制；改代码时记得 bump `sw.js` 的 `zhoudun-vN`
 
 ---
+
+---
+
+## 12. v1.1 优化（2026-11-28 第二轮）
+
+用户反馈后做的调整：
+
+| # | 改动 |
+|---|---|
+| 1 | **移除顶部栏**：原来跨页展示「待喂/逾期」徽标，与今日页状态条重复；现在信息只在今日页状态条 + 底部 Tab 红点 |
+| 2 | 删掉「点 ＋ 记一笔，长按可连加」提示（从记账模板带过来的冗余文案） |
+| 3 | **今日饮食上移到今日用药之前**：饮食条目固定 2 条，用药条目数会变长，把固定的放前面视觉更稳 |
+| 4 | 食水名称「猫粮」→「罐头」，默认目标 85 g / 步长 15 g（旧数据自动迁移，只改默认值） |
+| 5 | **＋/－ 移到进度条两侧**：单卡纵向高度从 ~140px 降到 ~100px；按钮视觉 40px，`::after` 把命中区扩到 44px |
+| 6 | **修加减闪烁**：① `.view` 淡入动画只在切页签时播（`.main.is-switching`）② 今日页的 slot/食水变更改为局部刷新（`refreshToday(root, 'slots'|'intake')`），不再整页重建 |
+| 7 | **新增计划类型「每周固定几日」**：`weekdays: [0-6]` + `time`，设置页是 7 个可点的星期按钮，日程标签显示「每周日、三、六」 |
+| 8 | 备份导入导出补强：`sanitizeLog` 校验脏记录、导入时释放被覆盖药品的旧 objectURL、导入后同样跑设置迁移、`version > 1` 给警告、导出/导入结果提示跳过条数 |
+
+备份往返测试覆盖（`tests/backup.test.mjs`）确认可用导出/导入的字段：
+
+- 药品：名称、剂量数值、单位、备注、图样（Blob → dataURL → 导入还原 Blob 且能正常显示）、启用状态
+- 计划：四种类型全部字段（`times` / `weekdays` / `time` / `every` / `anchor` / `startDate` / `active`）
+- 食水：`name` / `goal` / `step` / `unit`（feed 与 water 各自独立）
+- 记录：全部用药打卡（含补记时间、剂量快照）与全部食水加减流水
+- 提醒偏好：`prefs.inAppReminder` / `overdueHighlight`

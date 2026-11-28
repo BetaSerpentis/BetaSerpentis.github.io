@@ -2,6 +2,7 @@
 //
 // 一个「药品」可挂多个「计划」；计划有三种：
 //   fixed      每天固定时刻：times: ['08:00', '20:00']
+//   weekly     每周固定几日：weekdays: [3, 6]（0=周日）, time: '09:00'
 //   intervalH  每隔 N 小时：every: 8, anchor: 'YYYY-MM-DDTHH:MM'
 //   intervalD  每隔 N 天： every: 3, time: '09:00'
 // 每个计划还有 startDate / endDate / active。
@@ -10,9 +11,12 @@ import { daysBetween, parseDateKey, slotDate, toHHMM } from './utils.js';
 
 export const SCHEDULE_TYPES = {
   fixed: '每天固定时刻',
+  weekly: '每周固定几日',
   intervalH: '每隔 N 小时',
   intervalD: '每隔 N 天',
 };
+
+export const WEEKDAY_SHORT = ['日', '一', '二', '三', '四', '五', '六'];
 
 /** 打卡记录的 id 直接由「计划时点」派生，天然幂等（同一时点只有一条） */
 export function slotKey(medId, scheduleId, key, time) {
@@ -73,6 +77,11 @@ export function scheduleTimesForDay(sch, key) {
 
   if (sch.type === 'fixed') {
     times = (sch.times || []).filter(isValidTime).map(normalizeTime);
+  } else if (sch.type === 'weekly') {
+    const days = (sch.weekdays || []).map(Number).filter((n) => n >= 0 && n <= 6);
+    if (days.includes(parseDateKey(key).getDay())) {
+      times = [normalizeTime(isValidTime(sch.time) ? sch.time : '09:00')];
+    }
   } else if (sch.type === 'intervalD') {
     const every = Math.max(1, Number(sch.every) || 1);
     const start = sch.startDate || key;

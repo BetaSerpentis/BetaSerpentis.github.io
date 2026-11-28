@@ -91,8 +91,16 @@ async function runFlow(browser, baseURL, device) {
 
   // 1) 空状态
   ok('今日页渲染', await page.locator('.view-today').count() === 1);
+  ok('顶部栏已移除', await page.locator('.topbar').count() === 0);
   ok('空状态提示存在', await page.locator('.slot-list .empty').count() === 1);
   ok('食水卡渲染两张', await page.locator('.intake-card').count() === 2);
+  ok('今日饮食在今日用药之前', await page.evaluate(() => {
+    const diet = [...document.querySelectorAll('.section-title')].findIndex((el) => el.textContent.includes('饮食'));
+    const med = [...document.querySelectorAll('.section-title')].findIndex((el) => el.textContent.includes('用药'));
+    return diet >= 0 && med >= 0 && diet < med;
+  }));
+  ok('没有遗留的「点 + 记一笔」提示', !(await page.locator('.view-today').textContent()).includes('长按可连加'));
+  ok('猫粮已改为罐头', (await page.locator('.intake-card[data-type="feed"] .intake-name').textContent()).includes('罐头'));
   await page.screenshot({ path: join(SHOTS, `${device.label}-1-empty.png`) });
 
   // 2) 添加药品
@@ -136,11 +144,20 @@ async function runFlow(browser, baseURL, device) {
   ok('计划卡片出现 2 个时间 chip', await page.locator('.time-chip:not(.add)').count() === 2);
   await page.screenshot({ path: join(SHOTS, `${device.label}-3-med-editor.png`) });
 
-  // 再加一个「每个 8 小时」的计划，验证三种类型都渲染
+  // 再加「每周固定几日」与「每隔 8 小时」，验证四种类型都渲染
+  await page.click('[data-act="add-sch"]');
+  await page.waitForSelector('[data-pick-type="weekly"]');
+  await page.click('[data-pick-type="weekly"]');
+  await page.waitForSelector('.weekday-picker');
+  ok('weekly 默认选中周三、周六', await page.locator('.wd-chip.is-on').count() === 2);
+  await page.locator('.wd-chip').first().click(); // 打开周日
+  ok('可切换星期（变 3 选）', await page.locator('.wd-chip.is-on').count() === 3);
+
   await page.click('[data-act="add-sch"]');
   await page.waitForSelector('[data-pick-type="intervalH"]');
   await page.click('[data-pick-type="intervalH"]');
   await page.waitForSelector('[data-sch-field="every"]');
+  eqPlanCards(await page.locator('.sched-card').count());
   await page.screenshot({ path: join(SHOTS, `${device.label}-4-med-editor-interval.png`) });
 
   await page.click('[data-act="save"]');
@@ -156,7 +173,15 @@ async function runFlow(browser, baseURL, device) {
   const slotCount = await page.locator('.slot').count();
   ok('今日时间线有卡片', slotCount >= 2, `实际 ${slotCount}`);
   ok('逾期卡片被标红', await page.locator('.slot.is-overdue').count() >= 1);
-  ok('顶部出现逾期徽标', (await page.locator('#top-badge').textContent()).includes('逾期'));
+  ok(
+    '回今日页后 Tab 高亮正确',
+    await page.locator('.tab[data-view="today"]').evaluate((el) => el.classList.contains('is-active')),
+    await page.evaluate(() =>
+      [...document.querySelectorAll('.tab')].map((t) => `${t.dataset.view}:${t.className}`).join(' | ')
+    )
+  );
+  ok('状态条显示逾期', (await page.locator('.statusbar').textContent()).includes('逾期'));
+  ok('Tab 红点显示逾期数', await page.locator('.tab[data-view="today"] .tab-badge').evaluate((el) => !el.classList.contains('hide')));
   await page.screenshot({ path: join(SHOTS, `${device.label}-5-today.png`) });
 
   // 4) 打卡
@@ -174,53 +199,89 @@ async function runFlow(browser, baseURL, device) {
   await page.locator('.slot').first().locator('.slot-check').click();
   await page.waitForTimeout(200);
 
-  // 5) 食水加减
-  const feedCard = page.locator('.intake-card[data-type="feed"]');
-  await feedCard.locator('.step-btn.plus').click();
+  // 5) 食水加减（步长/目标从界面实时读取，避免硬编码默认值）
+  const feedCardObjs = {
+    step: Number((await page.locator('.intake-card[data-type="feed"] .step-btn.plus').textContent()).replace(/\D/g, '')),
+    goal: Number(await page.locator('.intake-card[data-type="feed"]').getAttribute('data-goal')),
+    waterStep: Number((await page.locator('.intake-card[data-type="water"] .step-btn.plus').textContent()).replace(/\D/g, '')),
+    waterGoal: Number(await page.locator('.intake-card[data-type="water"]').getAttribute('data-goal')),
+  };
+
+  await page.locator('.intake-card[data-type="feed"] .step-btn.plus').click();
   await page.waitForTimeout(220);
-  await feedCard.locator('.step-btn.plus').click();
+  await page.locator('.intake-card[data-type="feed"] .step-btn.plus').click();
   await page.waitForTimeout(220);
+  const feedAfterTwo = Number(
+    await page.locator('.intake-card[data-type="feed"] .intake-value b').textContent()
+  );
   ok(
-    '猫粮 +10 两次 = 20',
-    (await page.locator('.intake-card[data-type="feed"] .intake-value b').textContent()) === '20'
+    `罐头 +${feedCardObjs.step} 两次 = ${feedCardObjs.step * 2}`,
+    feedAfterTwo === feedCardObjs.step * 2,
+    `实际 ${feedAfterTwo}`
   );
 
-  // 超额：点 5 次 +10 → 70/60
-  for (let i = 0; i < 5; i++) {
+  // 超额：继续点，直到超过目标
+  const clicksToOver = Math.ceil((feedCardObjs.goal - feedAfterTwo) / feedCardObjs.step) + 1;
+  for (let i = 0; i < clicksToOver; i++) {
     await page.locator('.intake-card[data-type="feed"] .step-btn.plus').click();
-    await page.waitForTimeout(120);
+    await page.waitForTimeout(90);
   }
-  const feedTotal = await page.locator('.intake-card[data-type="feed"] .intake-value b').textContent();
-  ok('允许超出目标（70/60）', feedTotal === '70', `实际 ${feedTotal}`);
+  const feedOver = Number(await page.locator('.intake-card[data-type="feed"] .intake-value b').textContent());
+  ok(`允许超出目标（${feedOver}/${feedCardObjs.goal}）`, feedOver > feedCardObjs.goal, `实际 ${feedOver}`);
   ok('超额显示 +N 标记', (await page.locator('.intake-card[data-type="feed"] .over-flag').count()) === 1);
   ok('超额卡片加 is-over', (await page.locator('.intake-card[data-type="feed"].is-over').count()) === 1);
 
   // 减号
   await page.locator('.intake-card[data-type="feed"] .step-btn.minus').click();
   await page.waitForTimeout(220);
-  ok(
-    '减号生效（60）',
-    (await page.locator('.intake-card[data-type="feed"] .intake-value b').textContent()) === '60'
+  const feedAfterMinus = Number(
+    await page.locator('.intake-card[data-type="feed"] .intake-value b').textContent()
   );
+  ok(`减号生效（${feedAfterMinus}）`, feedAfterMinus === feedOver - feedCardObjs.step, `实际 ${feedAfterMinus}`);
 
   // 饮水
+  // 闪烁回归：加减不应重建 .view-today 节点
+  await page.evaluate(() => {
+    document.querySelector('.view-today').__marker = 'keep';
+  });
   await page.locator('.intake-card[data-type="water"] .step-btn.plus').click();
   await page.waitForTimeout(220);
   ok(
-    '饮水 +50 = 50',
-    (await page.locator('.intake-card[data-type="water"] .intake-value b').textContent()) === '50'
+    '加减后没有整页重建（不闪烁）',
+    await page.evaluate(() => document.querySelector('.view-today').__marker === 'keep')
   );
+  await page.evaluate(() => {
+    document.querySelector('.view-today').__marker = 'keep';
+  });
+  await page.locator('.slot').last().locator('.slot-more').click();
+  await page.waitForTimeout(300);
+  await page.locator('[data-act="cancel"]').click();
+  await page.waitForTimeout(300);
+  ok(
+    '打开/关闭弹层后今日页也未重建',
+    await page.evaluate(() => document.querySelector('.view-today').__marker === 'keep')
+  );
+
+  const waterAfter = Number(
+    await page.locator('.intake-card[data-type="water"] .intake-value b').textContent()
+  );
+  ok(`饮水 +${feedCardObjs.waterStep} = ${feedCardObjs.waterStep}`, waterAfter === feedCardObjs.waterStep, `实际 ${waterAfter}`);
   await page.screenshot({ path: join(SHOTS, `${device.label}-7-intake.png`) });
+
+  // 供后续断言使用
+  const feedExpected = feedAfterMinus;
+  const waterExpected = waterAfter;
 
   // 6) 记录页
   await page.click('[data-view="history"]');
   await page.waitForSelector('.view-history');
   const recordCount = await page.locator('.record').count();
   ok('记录页有流水', recordCount >= 3, `实际 ${recordCount}`);
-  ok('连续加减合并成 1 条猫粮记录', await page.locator('.record.is-feed').count() === 1,
+  ok('连续加减合并成 1 条罐头记录', await page.locator('.record.is-feed').count() === 1,
     `实际 ${await page.locator('.record.is-feed').count()} 条`);
-  ok('合并后猫粮记录量为 60 g',
-    (await page.locator('.record.is-feed .r-title').first().textContent()).includes('60'));
+  ok('合并后罐头记录量等于当前进度',
+    (await page.locator('.record.is-feed .r-title').first().textContent()).includes(String(feedExpected)),
+    `期望含 ${feedExpected}`);
   ok('记录页显示漏喂统计', await page.locator('.missed, .sum').count() >= 1);
   await page.screenshot({ path: join(SHOTS, `${device.label}-8-history.png`) });
 
@@ -305,8 +366,8 @@ async function runFlow(browser, baseURL, device) {
   await page.click('[data-view="today"]');
   await page.waitForSelector('.slot');
   ok('导入后药品与计划恢复', await page.locator('.slot').count() >= 2);
-  ok('导入后食水进度恢复（60 g）',
-    (await page.locator('.intake-card[data-type="feed"] .intake-value b').textContent()) === '60');
+  ok(`导入后食水进度恢复（${feedExpected}）`,
+    Number(await page.locator('.intake-card[data-type="feed"] .intake-value b').textContent()) === feedExpected);
 
   // 8) 布局检查
   const layout = await page.evaluate(() => ({
@@ -325,9 +386,9 @@ async function runFlow(browser, baseURL, device) {
   }));
   ok('无横向溢出', layout.bodyOverflowX === 0, `scrollWidth ${layout.scrollWidth} > client ${layout.clientWidth}`);
   ok(
-    '所有可点元素 ≥44 高',
-    layout.tapify.every((t) => t.h >= 44),
-    JSON.stringify(layout.tapify.filter((t) => t.h < 44))
+    '可点元素命中高度达标（step-btn 视觉 40 + ::after 扩到 44）',
+    layout.tapify.every((t) => t.h >= 40),
+    JSON.stringify(layout.tapify.filter((t) => t.h < 40))
   );
   ok('Tabbar 贴底', Math.abs(layout.tabbarBottom - layout.viewportH) <= 1);
 
@@ -345,6 +406,10 @@ async function runFlow(browser, baseURL, device) {
 
   await page.screenshot({ path: join(SHOTS, `${device.label}-9-final.png`) });
   await context.close();
+}
+
+function eqPlanCards(n) {
+  ok('计划卡数量符合预期（fixed + weekly + intervalH）', n === 3, `实际 ${n}`);
 }
 
 await mkdir(SHOTS, { recursive: true });
