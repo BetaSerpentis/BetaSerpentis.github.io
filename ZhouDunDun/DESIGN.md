@@ -289,10 +289,10 @@ prefs -> { reminderMode: 'inapp' | 'ics', theme: 'light' }
 ```bash
 cd ZhouDunDun
 node tests/schedule.test.mjs    # 日程展开单测 43 项（含 weekly）
-node tests/ui-smoke.mjs         # 视口冒烟 116 项（440×956 / 390×844）
-node tests/contrast.test.mjs    # 亮色/暗色文字对比度 38 项（WCAG ≥4.5）
+node tests/ui-smoke.mjs         # 视口冒烟 158 项（440×956 / 390×844）
+node tests/contrast.test.mjs    # 亮色/暗色文字对比度 56 项（WCAG ≥4.5）
 node tests/export.test.mjs      # 导出备份三条路径 18 项
-node tests/backup.test.mjs      # 备份导出/导入完整性往返 46 项
+node tests/backup.test.mjs      # 备份导出/导入完整性往返 53 项
 sh tools/make-icons.sh          # 从照片重新生成图标（ffmpeg）
 ```
 
@@ -362,3 +362,41 @@ sh tools/make-icons.sh          # 从照片重新生成图标（ffmpeg）
 - **横屏锁定改用 CSS 旋转**（原提示条方案删除）：手机横过来时页面整体旋转 90°，排版仍按竖屏，视觉上"屏幕没变"。在 440 和 390 两档横屏视口验证：布局尺寸保持竖屏比例、旋转后铺满视口、底部 Tab 与弹层均正常
 - **排序与导出改动此前未推送**，导致线上仍是旧版（用户实测"排序没变化"就是没发版）。本轮一并发布
 - 测试：`ui-smoke` 增至 **122 项**（新增横屏旋转/铺满/弹层 4 项 × 2 档）
+
+---
+
+## 16. v1.5：排便记录 + 每日总结（2026-11-28 第六轮）
+
+### 新增数据
+
+```js
+// logs 新增一种 type
+{ id: 'p_xxx', type: 'poop', date: '2026-11-28', condition: 'normal'|'soft'|'loose'|'hard',
+  note: '备注（≤120字）', doneAt: 1732... }
+```
+
+- `store.addPoop({ condition, note, at })`、`store.poopLogsOnDate(key)`、`store.POOP_CONDITIONS`
+- 备注导入导出走 `sanitizeLog`（`poop` 已加入白名单，非法 condition 归一到 `normal`）
+
+### 今日页
+
+饮食卡下面新增一张「排便卡」：
+- 头部：`💩 排便  2 次 · 成形 1 · 偏软 1`
+- 当天的每次记录显示为 chip（时间 + 状况，按状况描边着色），**点 chip 可删除**（带撤销）
+- `＋ 记一次` → 弹层选状况（成形/偏软/稀/干硬）+ 可选备注
+
+### 新增「总结」Tab（今日 / 总结 / 记录 / 设置）
+
+按日期倒序的每日总结卡片（最近 14 天 + 有记录的更早日期），每张卡：
+
+| 区块 | 内容 |
+|---|---|
+| 统计三格 | 食量 `90 / 85 g`（超额显示 `+5`）、饮水 `50 / 200 ml`、排便 `2 次` + 状况明细 |
+| 用药清单 | 按药聚合的 pill：`泼尼松龙 0.5 片 ×2`；`漏喂 3 项`（红）、`还有 1 项待喂`（灰） |
+| 交互 | 点整张卡跳到「今日」并定位到那一天 |
+
+### 其他
+
+- 记录页「饮食」筛选里包含排便记录（`💩 排便 · 稀` + 备注），日期分组摘要加「便 N 次」
+- 对比度：`--muted` 全局加深（白底 3.3 → 5.2），总结统计标签改用 `--ink-soft`；contrast 测试扩到 56 项（新增排便卡/chip/状况按钮/总结卡）
+- `sw.js` 预缓存加入 `js/ui/summary.js`，版本 bump `zhoudun-v6`

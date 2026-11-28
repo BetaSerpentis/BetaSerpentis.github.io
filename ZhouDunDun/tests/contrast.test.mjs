@@ -160,6 +160,18 @@ try {
     await checkContrast(page, '.intake-card .intake-value b', '食水数值');
     await checkContrast(page, '.step-btn.plus', '加号按钮');
     await checkContrast(page, '.step-btn.minus', '减号按钮');
+    await checkContrast(page, '.poop-card .intake-name', '排便卡标题');
+    await checkContrast(page, '.poop-add', '记一次排便按钮');
+
+    // 记一次排便，检查状况 chip
+    await page.locator('[data-act="add-poop"]').click();
+    await page.waitForSelector('.poop-cond-grid');
+    await checkContrast(page, '.poop-cond-btn.is-on', '状况选中按钮');
+    await checkContrast(page, '.poop-cond-btn:not(.is-on)', '状况未选中按钮');
+    await page.locator('.poop-cond-btn[data-cond="loose"]').click();
+    await page.click('[data-act="save"]');
+    await page.waitForTimeout(400);
+    await checkContrast(page, '.poop-chip.tone-bad', '排便 chip（稀）');
     await page.screenshot({ path: join(SHOTS, `contrast-${scheme}-today.png`) });
 
     // --- 弹层底部按钮（取消是幽灵按钮） ---
@@ -171,6 +183,15 @@ try {
     await page.screenshot({ path: join(SHOTS, `contrast-${scheme}-sheet.png`) });
     await page.click('.sheet-close');
     await page.waitForTimeout(350);
+
+    // --- 总结页 ---
+    await page.click('[data-view="summary"]');
+    await page.waitForSelector('.view-summary');
+    await checkContrast(page, '.summary-stat .s-k', '总结统计标签');
+    await checkContrast(page, '.summary-stat .s-v b', '总结统计数值');
+    await checkContrast(page, '.summary-pill', '总结用药 pill');
+    await checkContrast(page, '.summary-pill.is-warn', '总结漏喂 pill');
+    await page.screenshot({ path: join(SHOTS, `contrast-${scheme}-summary.png`) });
 
     // --- 记录页 ---
     await page.click('[data-view="history"]');

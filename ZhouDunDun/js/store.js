@@ -168,6 +168,43 @@ export async function checkSlotAt(slot, hhmm) {
   return toggleSlot({ ...slot, time }, { actualTime: time });
 }
 
+/** 排便状况选项（顺序＝从好到差，便于统计） */
+export const POOP_CONDITIONS = [
+  { id: 'normal', label: '成形', tone: 'ok' },
+  { id: 'soft', label: '偏软', tone: 'warn' },
+  { id: 'loose', label: '稀', tone: 'bad' },
+  { id: 'hard', label: '干硬', tone: 'warn' },
+];
+
+export function poopConditionLabel(id) {
+  const hit = POOP_CONDITIONS.find((c) => c.id === id);
+  return hit ? hit.label : '未记录';
+}
+
+/** 某天的排便记录（按时间升序） */
+export function poopLogsOnDate(key = state.dateKey) {
+  return logsOnDate(key)
+    .filter((l) => l.type === 'poop')
+    .sort((a, b) => (a.doneAt || 0) - (b.doneAt || 0));
+}
+
+/** 记一次排便 */
+export async function addPoop({ condition = 'normal', note = '', at = Date.now() } = {}, key = state.dateKey) {
+  const log = {
+    id: uid('p'),
+    type: 'poop',
+    date: key,
+    condition: POOP_CONDITIONS.some((c) => c.id === condition) ? condition : 'normal',
+    note: String(note || '').slice(0, 120),
+    doneAt: Number(at) || Date.now(),
+  };
+  state.logMap.set(log.id, log);
+  state.logs.unshift(log);
+  emit('logs');
+  await db.putLog(log);
+  return log;
+}
+
 // ---------- 食水摄入 ----------
 
 /** 增加一条食水记录（delta 可正可负，负数为撤销多喂）
@@ -353,7 +390,7 @@ export async function exportBackup() {
   };
 }
 
-const LOG_TYPES = new Set(['med', 'feed', 'water']);
+const LOG_TYPES = new Set(['med', 'feed', 'water', 'poop']);
 
 /** 备份文件里的记录做最小校验，避免脏数据进库 */
 function sanitizeLog(log) {
@@ -365,6 +402,9 @@ function sanitizeLog(log) {
   if (clean.type === 'med') {
     clean.doseValue = clean.doseValue == null ? null : Number(clean.doseValue);
     clean.doseUnit = clean.doseUnit || '';
+  } else if (clean.type === 'poop') {
+    clean.condition = POOP_CONDITIONS.some((c) => c.id === clean.condition) ? clean.condition : 'normal';
+    clean.note = String(clean.note || '').slice(0, 120);
   } else {
     clean.delta = Number(clean.delta) || 0;
     if (!clean.delta) return null;

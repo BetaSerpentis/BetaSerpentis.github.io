@@ -44,6 +44,20 @@ function renderRecord(log, { deletable = true } = {}) {
       </div>`;
   }
 
+  if (log.type === 'poop') {
+    const cond = store.POOP_CONDITIONS.find((c) => c.id === log.condition);
+    return `
+      <div class="record is-poop" data-log-id="${escapeHtml(log.id)}">
+        <div class="r-icon">💩</div>
+        <div class="r-time">${escapeHtml(timeOf(log))}</div>
+        <div class="r-body">
+          <div class="r-title">排便 · ${escapeHtml(cond ? cond.label : '未记录')}</div>
+          <div class="r-sub">${log.note ? escapeHtml(log.note) : '已记录'}</div>
+        </div>
+        ${deletable ? '<button class="r-del" type="button" aria-label="删除">✕</button>' : ''}
+      </div>`;
+  }
+
   const unit = log.unit || '';
   const delta = Number(log.delta) || 0;
   const sign = delta > 0 ? '+' : '';
@@ -85,9 +99,11 @@ export function renderHistoryHTML() {
 
     const feedTotal = store.intakeTotal(key, 'feed');
     const waterTotal = store.intakeTotal(key, 'water');
+    const poopCount = store.poopLogsOnDate(key).length;
     const sumParts = [];
     if (feedTotal) sumParts.push(`粮 ${fmtNum(feedTotal)}${store.state.settings.feed.unit || 'g'}`);
     if (waterTotal) sumParts.push(`水 ${fmtNum(waterTotal)}${store.state.settings.water.unit || 'ml'}`);
+    if (poopCount) sumParts.push(`便 ${poopCount} 次`);
 
     groups.push(`
       <div class="record-group">

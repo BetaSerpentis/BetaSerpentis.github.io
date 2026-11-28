@@ -8,7 +8,7 @@
   --card: #ffffff;
   --ink: #3a2e2a;
   --ink-soft: #6b5b52;
-  --muted: #9c8b81;
+  --muted: #7a6a5f;
   --line: #f0e4d8;
   --red: #e5484d;
   --red-soft: #fdecec;
@@ -1515,7 +1515,7 @@ select {
     --card: #221b16;
     --ink: #f4ece5;
     --ink-soft: #cdbcb0;
-    --muted: #9a8779;
+    --muted: #b3a093;
     --line: #332a23;
     --orange-soft: #38241666;
     --red-soft: #3a1a1b;
@@ -1723,4 +1723,218 @@ select {
   .sheet {
     max-height: 88%;
   }
+}
+
+/* ---------- 排便卡 ---------- */
+.poop-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  padding: 12px 14px 13px;
+  margin-bottom: 10px;
+}
+
+.poop-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 9px;
+}
+
+.poop-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.poop-chip .poop-time {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.poop-chip .poop-x {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.poop-chip:active {
+  background: var(--red-soft);
+}
+
+.poop-chip.tone-ok {
+  border-color: var(--green-text);
+}
+
+.poop-chip.tone-warn {
+  border-color: var(--orange-fill);
+}
+
+.poop-chip.tone-bad {
+  border-color: var(--red-fill);
+}
+
+.poop-card .intake-controls {
+  margin-top: 9px;
+}
+
+/* 记一次排便弹层里的状况选择 */
+.poop-cond-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.poop-cond-btn {
+  height: 46px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink-soft);
+  font-size: 14.5px;
+  font-weight: 650;
+}
+
+.poop-cond-btn.is-on {
+  background: var(--orange-fill);
+  border-color: var(--orange-fill);
+  color: #fff;
+}
+
+.poop-cond-btn:active {
+  transform: scale(0.97);
+}
+
+/* ---------- 每日总结 ---------- */
+.summary-card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  padding: 12px 14px 13px;
+  margin-bottom: 10px;
+}
+
+.summary-card:active {
+  border-color: var(--orange);
+}
+
+.summary-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.summary-date {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.summary-rel {
+  font-size: 12px;
+  color: var(--orange-ink);
+  font-weight: 650;
+}
+
+.summary-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.summary-stat {
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.summary-stat .s-k {
+  display: block;
+  font-size: 11.5px;
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.summary-stat .s-v {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.summary-stat .s-v b {
+  font-size: 17px;
+  font-weight: 750;
+  color: var(--ink);
+}
+
+.summary-stat .s-v em {
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.summary-stat .s-flag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--green-text);
+}
+
+.summary-stat .s-sub {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.summary-meds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--orange-soft);
+  color: var(--orange-ink);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.summary-pill em {
+  font-style: normal;
+  opacity: 0.8;
+}
+
+.summary-pill.is-warn {
+  background: var(--red-soft);
+  color: var(--red-text);
+}
+
+.summary-pill.is-muted {
+  background: var(--surface-2);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.record.is-poop .r-icon {
+  background: var(--surface-3);
 }

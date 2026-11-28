@@ -170,6 +170,15 @@ try {
   const feedTotal = await page.locator('.intake-card[data-type="feed"] .intake-value b').textContent();
   eq('罐头进度 = 20', feedTotal, '20');
 
+  // 排便记录（状况 + 备注都要能往返）
+  await page.locator('[data-act="add-poop"]').click();
+  await page.waitForSelector('.poop-cond-grid');
+  await page.locator('.poop-cond-btn[data-cond="loose"]').click();
+  await page.fill('#poop-note', '稀，有点软');
+  await page.click('[data-act="save"]');
+  await page.waitForTimeout(400);
+  eq('排便记录 1 条', await page.locator('.poop-chip').count(), 1);
+
   await page.screenshot({ path: join(SHOTS, 'backup-2-today.png') });
 
   // ---------- 4) 导出 ----------
@@ -210,7 +219,12 @@ try {
   eq('食水设置 water.goal', backup.settings.water.goal, 260);
   eq('食水设置 water.step', backup.settings.water.step, 60);
 
-  eq('导出记录条数（1 打卡 + 2 食水）', backup.logs.length, 3);
+  eq('导出记录条数（1 打卡 + 2 食水 + 1 排便）', backup.logs.length, 4);
+  const poopLog = backup.logs.find((l) => l.type === 'poop');
+  ok('导出含排便记录', !!poopLog);
+  eq('排便状况正确', poopLog && poopLog.condition, 'loose');
+  eq('排便备注正确', poopLog && poopLog.note, '稀，有点软');
+  ok('排便记录带日期与时间戳', !!poopLog && /^\d{4}-\d{2}-\d{2}$/.test(poopLog.date) && !!poopLog.doneAt);
   ok('含用药打卡记录', backup.logs.some((l) => l.type === 'med' && l.medName === '泼尼松龙'));
   ok('含罐头记录', backup.logs.some((l) => l.type === 'feed' && l.delta === 20));
   ok('含饮水记录', backup.logs.some((l) => l.type === 'water' && l.delta === 60));
@@ -254,7 +268,13 @@ try {
   // 记录恢复
   await page.click('[data-view="history"]');
   await page.waitForSelector('.view-history');
-  eq('导入后记录条数', await page.locator('.record').count(), 3);
+  eq('导入后记录条数', await page.locator('.record').count(), 4);
+  eq('导入后排便记录恢复', await page.locator('.record.is-poop').count(), 1);
+  ok(
+    '导入后排便状况与备注恢复',
+    (await page.locator('.record.is-poop').textContent()).includes('稀') &&
+      (await page.locator('.record.is-poop').textContent()).includes('有点软')
+  );
   ok('导入后含用药记录', (await page.locator('.record.is-med').count()) === 1);
   ok('导入后含两条饮食记录', (await page.locator('.record.is-feed, .record.is-water').count()) === 2);
 

@@ -94,6 +94,8 @@ async function runFlow(browser, baseURL, device) {
   ok('顶部栏已移除', await page.locator('.topbar').count() === 0);
   ok('空状态提示存在', await page.locator('.slot-list .empty').count() === 1);
   ok('食水卡渲染两张', await page.locator('.intake-card').count() === 2);
+  ok('排便卡存在', await page.locator('.poop-card').count() === 1);
+  ok('四种 Tab 都在（今日/总结/记录/设置）', await page.locator('.tab').count() === 4);
   ok('今日饮食在今日用药之前', await page.evaluate(() => {
     const diet = [...document.querySelectorAll('.section-title')].findIndex((el) => el.textContent.includes('饮食'));
     const med = [...document.querySelectorAll('.section-title')].findIndex((el) => el.textContent.includes('用药'));
@@ -285,11 +287,33 @@ async function runFlow(browser, baseURL, device) {
   const feedExpected = feedAfterMinus;
   const waterExpected = waterAfter;
 
+  // 5.5) 排便记录
+  await page.locator('[data-act="add-poop"]').click();
+  await page.waitForSelector('.poop-cond-grid');
+  ok('排便弹层有 4 个状况选项', await page.locator('.poop-cond-btn').count() === 4);
+  await page.locator('.poop-cond-btn[data-cond="soft"]').click();
+  ok('选中「偏软」', await page.locator('.poop-cond-btn[data-cond="soft"]').evaluate((el) => el.classList.contains('is-on')));
+  await page.fill('#poop-note', '有点黏');
+  await page.click('[data-act="save"]');
+  await page.waitForTimeout(400);
+  ok('排便次数变成 1', (await page.locator('.poop-card').getAttribute('data-count')) === '1');
+  ok('出现一条排便 chip（偏软）', (await page.locator('.poop-chip').textContent()).includes('偏软'));
+  ok('头部汇总显示状况', (await page.locator('.poop-card .intake-value').textContent()).includes('偏软'));
+
+  // 再记一次（成形）
+  await page.locator('[data-act="add-poop"]').click();
+  await page.waitForSelector('.poop-cond-grid');
+  await page.click('[data-act="save"]');
+  await page.waitForTimeout(400);
+  ok('排便次数变成 2', (await page.locator('.poop-card').getAttribute('data-count')) === '2');
+  await page.screenshot({ path: join(SHOTS, `${device.label}-5b-poop.png`) });
+
   // 6) 记录页
   await page.click('[data-view="history"]');
   await page.waitForSelector('.view-history');
   const recordCount = await page.locator('.record').count();
   ok('记录页有流水', recordCount >= 3, `实际 ${recordCount}`);
+  ok('记录页有排便记录', await page.locator('.record.is-poop').count() === 2);
   ok('连续加减合并成 1 条罐头记录', await page.locator('.record.is-feed').count() === 1,
     `实际 ${await page.locator('.record.is-feed').count()} 条`);
   ok('合并后罐头记录量等于当前进度',
@@ -323,6 +347,24 @@ async function runFlow(browser, baseURL, device) {
   await page.click('[data-day="today"]');
   await page.waitForTimeout(250);
   ok('回到今天', (await page.locator('.day-switch-label').textContent()).includes('今天'));
+
+  // 6.8) 每日总结
+  await page.click('[data-view="summary"]');
+  await page.waitForSelector('.view-summary');
+  ok('总结页有今日卡片', await page.locator('.summary-card').count() >= 1);
+  const todayCard = page.locator('.summary-card').first();
+  const cardText = await todayCard.textContent();
+  ok('总结含食量', cardText.includes('食量'));
+  ok('总结含饮水', cardText.includes('饮水'));
+  ok('总结含排便次数', cardText.includes('排便'));
+  ok('总结含用药清单', cardText.includes('泼尼松龙'));
+  ok(
+    '总结里的排便次数与今日一致',
+    await todayCard.evaluate((el) => el.querySelectorAll('.summary-stat')[2].textContent.includes('2')),
+    await todayCard.evaluate((el) => el.querySelectorAll('.summary-stat')[2].textContent.trim())
+  );
+  ok('总结卡可点击跳回那天', await page.locator('.summary-card').first().getAttribute('data-date') !== null);
+  await page.screenshot({ path: join(SHOTS, `${device.label}-6b-summary.png`) });
 
   // 7) 设置页目标值持久化
   await page.click('[data-view="settings"]');

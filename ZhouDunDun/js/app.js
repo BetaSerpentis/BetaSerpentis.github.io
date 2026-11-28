@@ -3,12 +3,13 @@
 import * as store from './store.js';
 import { bindToday, renderTodayHTML, refreshToday } from './ui/today.js';
 import { bindHistory, renderHistoryHTML } from './ui/history.js';
+import { bindSummary, renderSummaryHTML } from './ui/summary.js';
 import { bindSettings, renderSettingsHTML } from './ui/settings.js';
 import { closeSheet, isSheetOpen } from './ui/sheet.js';
 import { dateKey, fullDateLabel } from './utils.js';
 import { expandDay, summarizeDay } from './schedule.js';
 
-const VIEWS = ['today', 'history', 'settings'];
+const VIEWS = ['today', 'summary', 'history', 'settings'];
 
 const dom = {
   main: null,
@@ -51,6 +52,9 @@ function renderCurrentView() {
   if (store.state.view === 'today') {
     main.innerHTML = renderTodayHTML();
     bindToday(main, { goToSettings: () => switchView('settings') });
+  } else if (store.state.view === 'summary') {
+    main.innerHTML = renderSummaryHTML();
+    bindSummary(main);
   } else if (store.state.view === 'history') {
     main.innerHTML = renderHistoryHTML();
     bindHistory(main);

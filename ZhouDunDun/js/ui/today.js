@@ -12,7 +12,7 @@ import {
   fmtNum,
   escapeHtml,
 } from '../utils.js';
-import { openSheet, toast } from './sheet.js';
+import { openSheet, toast, confirmDialog } from './sheet.js';
 
 const CHECK_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
@@ -135,6 +135,99 @@ function renderIntake(type) {
     </div>`;
 }
 
+function renderPoop(key) {
+  const poops = store.poopLogsOnDate(key);
+  const count = poops.length;
+  const tones = {};
+  for (const p of poops) tones[p.condition] = (tones[p.condition] || 0) + 1;
+  const toneText = store.POOP_CONDITIONS.filter((c) => tones[c.id])
+    .map((c) => `${c.label} ${tones[c.id]}`)
+    .join(' · ');
+
+  const chips = poops
+    .map((p) => {
+      const d = new Date(p.doneAt || Date.now());
+      const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      const cond = store.POOP_CONDITIONS.find((c) => c.id === p.condition);
+      return `<button class="poop-chip tone-${cond ? cond.tone : 'ok'}" type="button" data-poop-id="${escapeHtml(p.id)}">
+        <span class="poop-time">${hhmm}</span>
+        <span class="poop-cond">${escapeHtml(cond ? cond.label : '未记录')}</span>
+        <span class="poop-x" aria-hidden="true">✕</span>
+      </button>`;
+    })
+    .join('');
+
+  return `
+    <div class="poop-card" data-type="poop" data-count="${count}">
+      <div class="intake-head">
+        <span class="intake-name"><span class="ico">💩</span>排便</span>
+        <span class="intake-value"><b>${count}</b> 次${count && toneText ? ` · ${escapeHtml(toneText)}` : ''}</span>
+      </div>
+      ${count ? `<div class="poop-chips">${chips}</div>` : ''}
+      <div class="intake-controls">
+        <button class="step-btn plus poop-add" type="button" data-act="add-poop" style="flex:1;width:auto">
+          ＋ 记一次
+        </button>
+      </div>
+    </div>`;
+}
+
+function openPoopSheet() {
+  let condition = 'normal';
+  const chips = store.POOP_CONDITIONS.map(
+    (c) =>
+      `<button class="poop-cond-btn ${c.id === condition ? 'is-on' : ''}" type="button" data-cond="${c.id}">
+         ${escapeHtml(c.label)}
+       </button>`
+  ).join('');
+
+  openSheet({
+    title: '记一次排便',
+    body: `
+      <div class="form-group">
+        <label class="form-label">状况</label>
+        <div class="poop-cond-grid">${chips}</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="poop-note">备注（可选）</label>
+        <input id="poop-note" type="text" maxlength="120" placeholder="例如：有点黏、量少">
+      </div>
+    `,
+    foot: `<button class="btn-ghost" data-act="cancel">取消</button>
+           <button class="btn-primary" data-act="save">保存</button>`,
+    onMount(api) {
+      api.body.querySelectorAll('[data-cond]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          condition = btn.dataset.cond;
+          api.body.querySelectorAll('[data-cond]').forEach((b) => b.classList.toggle('is-on', b === btn));
+        });
+      });
+      api.foot.querySelector('[data-act="cancel"]').addEventListener('click', () => api.close());
+      api.foot.querySelector('[data-act="save"]').addEventListener('click', async () => {
+        const note = api.body.querySelector('#poop-note');
+        await store.addPoop({ condition, note: note ? note.value.trim() : '' }, store.state.dateKey);
+        api.close();
+        toast('已记录一次排便');
+      });
+    },
+  });
+}
+
+function reopenPoopConfirm(logId) {
+  const log = store.state.logMap.get(logId);
+  if (!log) return;
+  confirmDialog({
+    title: '删除这条排便记录？',
+    message: `${store.poopConditionLabel(log.condition)}${log.note ? ' · ' + escapeHtml(log.note) : ''}`,
+    confirmText: '删除',
+    danger: true,
+  }).then(async (ok) => {
+    if (!ok) return;
+    await store.removeLog(logId);
+    toast('已删除', { actionText: '撤销', onAction: () => store.restoreLastDeleted() });
+  });
+}
+
 function renderStatusBar(key, slots, summary) {
   const prefs = store.state.settings.prefs || {};
   const remind = prefs.inAppReminder !== false;
@@ -214,6 +307,7 @@ export function renderTodayHTML() {
       </div>
       ${renderIntake('feed')}
       ${renderIntake('water')}
+      ${renderPoop(key)}
 
       <div class="section-head">
         <h2 class="section-title">${isToday ? '今日用药' : '用药安排'}</h2>
@@ -240,6 +334,16 @@ export function refreshToday(root, kind = 'all') {
     const note = root.querySelector('[data-role="med-progress"]');
     if (note) note.textContent = medProgressText(slots, summary);
     bindSlots(root);
+  }
+
+  if (kind === 'all' || kind === 'intake' || kind === 'poop') {
+    const poopCard = root.querySelector('.poop-card');
+    if (poopCard) {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = renderPoop(store.state.dateKey).trim();
+      poopCard.outerHTML = tmp.firstElementChild.outerHTML;
+    }
+    bindPoop(root);
   }
 
   if (kind === 'all' || kind === 'intake') {
@@ -499,9 +603,26 @@ function bindIntake(root) {
   root.querySelectorAll('.intake-card').forEach(bindIntakeCard);
 }
 
+function bindPoop(root) {
+  const add = root.querySelector('[data-act="add-poop"]');
+  if (add && !add.__bound) {
+    add.__bound = true;
+    add.addEventListener('click', () => openPoopSheet());
+  }
+  root.querySelectorAll('[data-poop-id]').forEach((chip) => {
+    if (chip.__bound) return;
+    chip.__bound = true;
+    chip.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      reopenPoopConfirm(chip.dataset.poopId);
+    });
+  });
+}
+
 export function bindToday(root, { goToSettings } = {}) {
   bindSlots(root);
   bindIntake(root);
+  bindPoop(root);
 
   root.querySelectorAll('[data-day]').forEach((btn) => {
     if (btn.__bound) return;
